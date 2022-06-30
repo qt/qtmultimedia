@@ -38,6 +38,34 @@ SPDX-FileCopyrightText = "Copyright (C) The Qt Company Ltd."
 SPDX-License-Identifier = "LicenseRef-Qt-Commercial OR BSD-3-Clause"
 
 [[annotations]]
+path = ["examples/spatialaudio/declarative-audioroom/meshes/object_*.mesh"]
+precedence = "override"
+comment = "Blackbird model, converted to .mesh by balsam"
+SPDX-FileCopyrightText = "Copyright (C) 2020 odessey https://sketchfab.com/odessey"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["examples/spatialaudio/declarative-audioroom/sounds/straget__*.mp3"]
+precedence = "override"
+comment = "Freesound sounds 475697 and 456236, converted to mp3"
+SPDX-FileCopyrightText = "Copyright (C) 2019 Samuel Strågefors https://freesound.org/people/straget/"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["examples/spatialaudio/declarative-audioroom/sounds/train.mp3"]
+precedence = "override"
+comment = "Freesound sound 199828, converted to mp3"
+SPDX-FileCopyrightText = "xo9rh11o3w https://freesound.org/people/xo9rh11o3w/"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["examples/spatialaudio/declarative-audioroom/sounds/bell.wav"]
+precedence = "override"
+comment = "Freesound sound 857864, a single bell strike cut out as mono wav"
+SPDX-FileCopyrightText = "TILE_SFX https://freesound.org/people/TILE_SFX/"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = ["**/doc/src/images/**", "**.qdocconf", "**.qdocinc", "src/multimedia/doc/src/classic.css",
         "CONTRIBUTING.md", "util/macos_test_audio_config/README",
         "config_help.txt"]

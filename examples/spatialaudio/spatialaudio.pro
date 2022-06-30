@@ -1,3 +1,7 @@
 TEMPLATE = subdirs
-SUBDIRS += audiopanning
-
+qtHaveModule(widgets) {
+    SUBDIRS += audiopanning
+}
+qtHaveModule(quick3d) {
+    SUBDIRS += declarative-audioroom
+}

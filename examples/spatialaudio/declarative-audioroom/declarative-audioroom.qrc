@@ -1,0 +1,25 @@
+<RCC>
+    <qresource prefix="/qt/qml/DeclarativeAudioRoom">
+        <file>qmldir</file>
+        <file>Blackbird.qml</file>
+        <file>Locomotive.qml</file>
+        <file>Main.qml</file>
+        <file>MySlider.qml</file>
+        <file>Room.qml</file>
+        <file>Tracks.qml</file>
+        <file>WalkController.qml</file>
+        <file>meshes/curvedRails.mesh</file>
+        <file>meshes/grandfatherclock.mesh</file>
+        <file>meshes/locomotive.mesh</file>
+        <file>meshes/object_4.mesh</file>
+        <file>meshes/object_5.mesh</file>
+        <file>meshes/object_6.mesh</file>
+        <file>meshes/object_7.mesh</file>
+        <file>meshes/sleeper.mesh</file>
+        <file>meshes/straightRail.mesh</file>
+        <file>sounds/bell.wav</file>
+        <file>sounds/straget__antique-wall-clock.mp3</file>
+        <file>sounds/straget__blackbird-2.mp3</file>
+        <file>sounds/train.mp3</file>
+    </qresource>
+</RCC>
