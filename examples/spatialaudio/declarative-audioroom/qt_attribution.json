@@ -1,0 +1,73 @@
+[
+  {
+    "Id": "declarative-audioroom-blackbird-model",
+    "Name": "Blackbird 3D model",
+    "QDocModule": "qtspatialaudio",
+    "QtUsage": "Used in the Declarative Audio Room example.",
+    "QtParts": [ "examples" ],
+    "Description": "3D model of a blackbird, converted to Qt Quick 3D with balsam.",
+    "Homepage": "https://sketchfab.com/3d-models/blackbird-7ef39f61d66745bdae3e3cae1959d21f",
+    "LicenseId": "CC-BY-4.0",
+    "License": "Creative Commons Attribution 4.0 International",
+    "LicenseFile": "../../../LICENSES/CC-BY-4.0.txt",
+    "Copyright": "Copyright (C) 2020 odessey (https://sketchfab.com/odessey)",
+    "Files": [ "Blackbird.qml", "meshes/object_4.mesh", "meshes/object_5.mesh",
+               "meshes/object_6.mesh", "meshes/object_7.mesh" ]
+  },
+  {
+    "Id": "declarative-audioroom-blackbird-sound",
+    "Name": "Blackbird 2 (sound)",
+    "QDocModule": "qtspatialaudio",
+    "QtUsage": "Used in the Declarative Audio Room example.",
+    "QtParts": [ "examples" ],
+    "Description": "Blackbird song recording, Freesound sound 475697, re-encoded as 40 kbit/s MP3.",
+    "Homepage": "https://freesound.org/people/straget/sounds/475697/",
+    "LicenseId": "CC-BY-4.0",
+    "License": "Creative Commons Attribution 4.0 International",
+    "LicenseFile": "../../../LICENSES/CC-BY-4.0.txt",
+    "Copyright": "Copyright (C) 2019 Samuel Strågefors (https://freesound.org/people/straget/)",
+    "Files": [ "sounds/straget__blackbird-2.mp3" ]
+  },
+  {
+    "Id": "declarative-audioroom-clock-sound",
+    "Name": "Antique wall clock (sound)",
+    "QDocModule": "qtspatialaudio",
+    "QtUsage": "Used in the Declarative Audio Room example.",
+    "QtParts": [ "examples" ],
+    "Description": "Antique wall clock ticking, Freesound sound 456236, mixed down to mono MP3.",
+    "Homepage": "https://freesound.org/people/straget/sounds/456236/",
+    "LicenseId": "CC-BY-4.0",
+    "License": "Creative Commons Attribution 4.0 International",
+    "LicenseFile": "../../../LICENSES/CC-BY-4.0.txt",
+    "Copyright": "Copyright (C) 2019 Samuel Strågefors (https://freesound.org/people/straget/)",
+    "Files": [ "sounds/straget__antique-wall-clock.mp3" ]
+  },
+  {
+    "Id": "declarative-audioroom-train-sound",
+    "Name": "Steam train from 1912 locomotive - loop (sound)",
+    "QDocModule": "qtspatialaudio",
+    "QtUsage": "Used in the Declarative Audio Room example.",
+    "QtParts": [ "examples" ],
+    "Description": "Steam locomotive loop, Freesound sound 199828, mixed down to mono MP3.",
+    "Homepage": "https://freesound.org/people/xo9rh11o3w/sounds/199828/",
+    "LicenseId": "CC0-1.0",
+    "License": "Creative Commons Zero v1.0 Universal",
+    "LicenseFile": "../../../LICENSES/CC0-1.0.txt",
+    "Copyright": "xo9rh11o3w (https://freesound.org/people/xo9rh11o3w/)",
+    "Files": [ "sounds/train.mp3" ]
+  },
+  {
+    "Id": "declarative-audioroom-bell-sound",
+    "Name": "WCH Mechanical Bell (sound)",
+    "QDocModule": "qtspatialaudio",
+    "QtUsage": "Used in the Declarative Audio Room example.",
+    "QtParts": [ "examples" ],
+    "Description": "Railroad crossing bell, Freesound sound 857864, a single strike cut out as mono WAV.",
+    "Homepage": "https://freesound.org/people/TILE_SFX/sounds/857864/",
+    "LicenseId": "CC0-1.0",
+    "License": "Creative Commons Zero v1.0 Universal",
+    "LicenseFile": "../../../LICENSES/CC0-1.0.txt",
+    "Copyright": "TILE_SFX (https://freesound.org/people/TILE_SFX/)",
+    "Files": [ "sounds/bell.wav" ]
+  }
+]
