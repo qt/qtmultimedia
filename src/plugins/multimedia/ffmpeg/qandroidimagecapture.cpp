@@ -1,8 +1,9 @@
 // Copyright (C) 2023 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
 
-#include "qandroidimagecapture_p.h"
-#include <qandroidcamera_p.h>
+#include <QtFFmpegMediaPluginImpl/private/qandroidimagecapture_p.h>
+
+#include <QtFFmpegMediaPluginImpl/private/qandroidcamera_p.h>
 
 QT_BEGIN_NAMESPACE
 
