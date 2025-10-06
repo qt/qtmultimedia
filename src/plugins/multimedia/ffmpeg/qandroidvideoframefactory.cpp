@@ -1,9 +1,9 @@
 // Copyright (C) 2024 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial
 
+#include <QtFFmpegMediaPluginImpl/private/qandroidvideoframefactory_p.h>
 
-#include "qandroidvideoframefactory_p.h"
-#include <qvideoframe.h>
+#include <QtMultimedia/qvideoframe.h>
 
 QT_BEGIN_NAMESPACE
 namespace {
