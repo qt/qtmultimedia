@@ -1,13 +1,13 @@
 dependencies:
   ../tqtc-qtbase:
-    ref: bcb60104ea1fa36a771bcb8c86358c73b566f6c2
+    ref: 33d81cea9345e53bcb45a54a3000ad9aed1d8e83
     required: true
   ../tqtc-qtdeclarative:
-    ref: 5a7406e37b3aa60c81ffb998650813e7e1628257
+    ref: 3ba671c5fac5bf025efc43c2e588483cdd6dfe2c
     required: false
   ../tqtc-qtquick3d:
-    ref: 4f8e542137071a66983773ef1c109dabb6a73b3f
+    ref: dfe2bbea1973f2aeb8da7dc146b78186f92c73bc
     required: false
   ../tqtc-qtshadertools:
-    ref: 68f1e3b9054f3a5aaabf69ce2e52d87504949587
+    ref: efe33d6e815be7e8dff23a22eaec12dc5a69224b
     required: true
