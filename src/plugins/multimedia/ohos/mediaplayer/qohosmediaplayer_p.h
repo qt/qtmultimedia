@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 
@@ -79,6 +80,7 @@ private:
     void clearSource();
     bool ensurePlayer();
     void applyVolume();
+    void reprepare();
 
     void onVideoSurfaceReady();
     void tryApplyPendingSource();
@@ -116,6 +118,9 @@ private:
     qreal m_playbackRate{ 1.0 };
     bool m_seekable{ false };
     bool m_pendingPlay{ false };
+    std::optional<qint64> m_pendingPosition;
+    bool m_reprepareRequested{ false };
+    bool m_stopPending{ false };
 
     AVPlayerState m_avState{ AV_IDLE };
 };
