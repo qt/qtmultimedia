@@ -1500,7 +1500,7 @@ void tst_QMediaPlayerBackend::play_startsPlaybackAndChangesPosition_whenValidFil
 
 void tst_QMediaPlayerBackend::play_doesNotEnterMediaLoadingState_whenResumingPlayingAfterStop()
 {
-    QSKIP_OHOS("OH_AVPlayer goes through INITIALIZED after Stop(), so play() requires a reprepare and emits LoadingMedia");
+    QSKIP_OHOS("OH_AVPlayer is re-prepared after Stop(), emitting LoadedMedia not BufferingMedia");
     CHECK_SELECTED_URL(m_localWavFile);
 
     // Arrange: go through a play->pause->stop sequence
@@ -2627,7 +2627,7 @@ void tst_QMediaPlayerBackend::seekPauseSeek()
 void tst_QMediaPlayerBackend::seekInStoppedState()
 {
     QSKIP_GSTREAMER("QTBUG-124005: spurious failures with gstreamer");
-    QSKIP_OHOS("OH_AVPlayer_Seek is rejected while the player is in AV_STOPPED");
+    QSKIP_OHOS("OH_AVPlayer reports PlayingState asynchronously, not when play() returns");
 
     CHECK_SELECTED_URL(m_localVideoFile);
 

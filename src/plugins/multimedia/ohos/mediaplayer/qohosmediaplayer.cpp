@@ -125,7 +125,20 @@ void QOhosMediaPlayer::setPosition(qint64 position)
 {
     if (!m_player)
         return;
-    OH_AVPlayer_Seek(m_player, static_cast<int32_t>(position), AV_SEEK_NEXT_SYNC);
+    if (m_stopPending) {
+        m_pendingPosition = position;
+        return;
+    }
+    if (m_avState == AV_PREPARED || m_avState == AV_PLAYING || m_avState == AV_PAUSED
+        || m_avState == AV_COMPLETED) {
+        m_pendingPosition.reset();
+        OH_AVPlayer_Seek(m_player, static_cast<int32_t>(position), AV_SEEK_NEXT_SYNC);
+    } else {
+        // Seeking is rejected until the player is prepared (again).
+        m_pendingPosition = position;
+        if (m_avState == AV_STOPPED)
+            reprepare();
+    }
 }
 
 float QOhosMediaPlayer::bufferProgress() const
@@ -178,6 +191,8 @@ void QOhosMediaPlayer::setMedia(const QUrl &media, QIODevice *stream)
     if (m_player)
         OH_AVPlayer_Reset(m_player);
     clearSource();
+    m_pendingPosition.reset();
+    m_stopPending = false;
 
     if (media.isEmpty()) {
         m_duration = 0;
@@ -256,8 +271,6 @@ void QOhosMediaPlayer::applyPendingSource()
         return;
     }
 
-    OH_AVPlayer_SetAudioRendererInfo(m_player, AUDIOSTREAM_USAGE_MOVIE);
-
     m_videoSurfaceAttached = false;
 
     // Surface the LoadingMedia status before we hand the source to OH_AVPlayer
@@ -330,6 +343,10 @@ void QOhosMediaPlayer::applyPendingSource()
         }
     }
 
+    // Rejected before the source is set.
+    if (OH_AVPlayer_SetAudioRendererInfo(m_player, AUDIOSTREAM_USAGE_MOVIE) != AV_ERR_OK)
+        qCWarning(qLcOhosMediaPlugin) << "OH_AVPlayer_SetAudioRendererInfo failed";
+
     result = OH_AVPlayer_Prepare(m_player);
     if (result != AV_ERR_OK) {
         qCWarning(qLcOhosMediaPlugin) << "Prepare failed, error" << int(result);
@@ -346,10 +363,22 @@ void QOhosMediaPlayer::play()
         return;
     }
 
-    if (m_avState == AV_PREPARED || m_avState == AV_PAUSED || m_avState == AV_COMPLETED
-        || m_avState == AV_STOPPED) {
+    // OH_AVPlayer_Stop completes asynchronously, play once it has.
+    if (m_stopPending) {
+        m_pendingPlay = true;
+        return;
+    }
+
+    if (m_avState == AV_PLAYING) {
+        m_pendingPlay = false;
+    } else if (m_avState == AV_PREPARED || m_avState == AV_PAUSED
+               || m_avState == AV_COMPLETED) {
         m_pendingPlay = false;
         OH_AVPlayer_Play(m_player);
+    } else if (m_avState == AV_STOPPED) {
+        // A stopped OH_AVPlayer must be prepared again before it can play.
+        m_pendingPlay = true;
+        reprepare();
     } else {
         // Prepare hasn't finished yet — defer play to AV_INFO_TYPE_STATE_CHANGE
         m_pendingPlay = true;
@@ -369,13 +398,25 @@ void QOhosMediaPlayer::stop()
     if (!m_player)
         return;
     if (m_avState == AV_PLAYING || m_avState == AV_PAUSED || m_avState == AV_PREPARED
-        || m_avState == AV_COMPLETED)
-        OH_AVPlayer_Stop(m_player);
+        || m_avState == AV_COMPLETED) {
+        m_pendingPosition.reset();
+        m_stopPending = OH_AVPlayer_Stop(m_player) == AV_ERR_OK;
+    }
 }
 
 void QOhosMediaPlayer::setAudioOutput(QPlatformAudioOutput *output)
 {
+    if (m_audioOutput == output)
+        return;
+    if (m_audioOutput)
+        m_audioOutput->q->disconnect(this);
     m_audioOutput = output;
+    if (m_audioOutput) {
+        connect(m_audioOutput->q, &QAudioOutput::volumeChanged, this,
+                &QOhosMediaPlayer::applyVolume);
+        connect(m_audioOutput->q, &QAudioOutput::mutedChanged, this,
+                &QOhosMediaPlayer::applyVolume);
+    }
     applyVolume();
 }
 
@@ -450,6 +491,7 @@ void QOhosMediaPlayer::handleStateChange(AVPlayerState newState)
     if (m_avState == newState)
         return;
     m_avState = newState;
+    m_reprepareRequested = false;
 
     // AV_IDLE is a transient state that OH_AVPlayer enters during Reset() as
     // setMedia() is replacing the source. The user-facing NoMedia status is
@@ -489,14 +531,28 @@ void QOhosMediaPlayer::handleStateChange(AVPlayerState newState)
         m_videoWidth = videoWidth;
         m_videoHeight = videoHeight;
         metaDataChanged();
+
+        // OH_AVPlayer_SetVolume is rejected before the player is prepared.
+        applyVolume();
     }
 
     mediaStatusChanged(mediaStatusFor(newState, false));
     stateChanged(playbackStateFor(newState));
 
-    if (newState == AV_PREPARED && m_pendingPlay) {
-        m_pendingPlay = false;
-        OH_AVPlayer_Play(m_player);
+    if (newState == AV_STOPPED) {
+        m_stopPending = false;
+        if (m_pendingPlay || m_pendingPosition)
+            reprepare();
+    } else if (newState == AV_PREPARED) {
+        if (m_pendingPosition) {
+            OH_AVPlayer_Seek(m_player, static_cast<int32_t>(*m_pendingPosition),
+                             AV_SEEK_NEXT_SYNC);
+            m_pendingPosition.reset();
+        }
+        if (m_pendingPlay) {
+            m_pendingPlay = false;
+            OH_AVPlayer_Play(m_player);
+        }
     }
 }
 
@@ -583,6 +639,14 @@ bool QOhosMediaPlayer::ensurePlayer()
     OH_AVPlayer_SetOnInfoCallback(m_player, &QOhosMediaPlayer::onInfoTrampoline, this);
     OH_AVPlayer_SetOnErrorCallback(m_player, &QOhosMediaPlayer::onErrorTrampoline, this);
     return true;
+}
+
+void QOhosMediaPlayer::reprepare()
+{
+    if (m_reprepareRequested)
+        return;
+    m_reprepareRequested = true;
+    OH_AVPlayer_Prepare(m_player);
 }
 
 void QOhosMediaPlayer::applyVolume()
