@@ -76,10 +76,18 @@ constexpr std::array graphicsApis = {
     }
 }
 
+[[nodiscard]] QString normalizedGraphicsApiName(QString name)
+{
+    name.remove(QChar::Space);
+    return name.toLower();
+}
+
 } // anonymous namespace
 
 bool QtMultimediaPrivateQmlHelper::s_environmentOverrideActive = false;
 bool QtMultimediaPrivateQmlHelper::s_graphicsApiOverriddenByEnvironment = false;
+std::optional<QString> QtMultimediaPrivateQmlHelper::s_requestedMediaBackend;
+std::optional<QString> QtMultimediaPrivateQmlHelper::s_requestedGraphicsApi;
 
 QString QtMultimediaPrivateQmlHelper::mediaBackendName() const
 {
@@ -110,6 +118,11 @@ void QtMultimediaPrivateQmlHelper::setPreferredBackend(const QString &backend)
 
 QStringList QtMultimediaPrivateQmlHelper::availableGraphicsApis() const
 {
+    return graphicsApiNames();
+}
+
+QStringList QtMultimediaPrivateQmlHelper::graphicsApiNames()
+{
     QStringList names;
     for (const GraphicsApiEntry &entry : graphicsApis) {
         if (graphicsApiAvailable(entry.api))
@@ -137,6 +150,11 @@ void QtMultimediaPrivateQmlHelper::setPreferredGraphicsApi(const QString &api)
 
 QString QtMultimediaPrivateQmlHelper::graphicsApiName(int api) const
 {
+    return graphicsApiDisplayName(api);
+}
+
+QString QtMultimediaPrivateQmlHelper::graphicsApiDisplayName(int api)
+{
     const auto it = std::find_if(
         graphicsApis.begin(),
         graphicsApis.end(),
@@ -148,20 +166,64 @@ QString QtMultimediaPrivateQmlHelper::graphicsApiName(int api) const
     return QString(it->name);
 }
 
+std::optional<QString> QtMultimediaPrivateQmlHelper::canonicalMediaBackend(const QString &input)
+{
+    const QStringList backends = QPlatformMediaIntegration::availableBackends();
+    for (const QString &backend : backends) {
+        if (backend.compare(input.trimmed(), Qt::CaseInsensitive) == 0)
+            return backend;
+    }
+    return std::nullopt;
+}
+
+std::optional<QString> QtMultimediaPrivateQmlHelper::canonicalGraphicsApi(const QString &input)
+{
+    QString wanted = normalizedGraphicsApiName(input);
+    for (const GraphicsApiEntry &entry : graphicsApis) {
+        if (!graphicsApiAvailable(entry.api))
+            continue;
+        QString name = QString(entry.name);
+        QString shortName = normalizedGraphicsApiName(name);
+        shortName.replace(u"direct3d"_s, u"d3d"_s);
+        if (wanted == normalizedGraphicsApiName(name) || wanted == shortName)
+            return name;
+    }
+    return std::nullopt;
+}
+
+void QtMultimediaPrivateQmlHelper::setRequestedMediaBackend(const QString &backend)
+{
+    s_requestedMediaBackend = backend;
+}
+
+void QtMultimediaPrivateQmlHelper::setRequestedGraphicsApi(const QString &api)
+{
+    s_requestedGraphicsApi = api;
+}
+
+std::optional<QString> QtMultimediaPrivateQmlHelper::requestedGraphicsApi()
+{
+    return s_requestedGraphicsApi;
+}
+
 void QtMultimediaPrivateQmlHelper::applyPreferredBackends()
 {
-    s_environmentOverrideActive = qEnvironmentVariableIsSet("QT_MEDIA_BACKEND");
-    if (!s_environmentOverrideActive) {
+    s_environmentOverrideActive =
+        s_requestedMediaBackend || qEnvironmentVariableIsSet("QT_MEDIA_BACKEND");
+    if (s_requestedMediaBackend) {
+        QPlatformMediaIntegration::setBackend(*s_requestedMediaBackend);
+    } else if (!s_environmentOverrideActive) {
         const QString saved = savedPreferredBackend();
         if (!saved.isEmpty())
             QPlatformMediaIntegration::setBackend(saved);
     }
 
-    s_graphicsApiOverriddenByEnvironment = qEnvironmentVariableIsSet("QSG_RHI_BACKEND")
+    s_graphicsApiOverriddenByEnvironment = s_requestedGraphicsApi
+        || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")
         || qEnvironmentVariableIsSet("QT_QUICK_BACKEND")
         || qEnvironmentVariableIsSet("QMLSCENE_DEVICE");
-    if (!s_graphicsApiOverriddenByEnvironment) {
-        const QString name = savedPreferredGraphicsApi();
+    if (s_requestedGraphicsApi || !s_graphicsApiOverriddenByEnvironment) {
+        const QString name = s_requestedGraphicsApi.value_or(savedPreferredGraphicsApi());
         const auto it = std::find_if(
             graphicsApis.begin(),
             graphicsApis.end(),
@@ -171,4 +233,19 @@ void QtMultimediaPrivateQmlHelper::applyPreferredBackends()
         if (it != graphicsApis.end() && graphicsApiAvailable(it->api))
             QQuickWindow::setGraphicsApi(it->api);
     }
+}
+
+std::optional<QString> QtMultimediaPrivateQmlHelper::verifyRequestedBackends()
+{
+    if (!s_requestedMediaBackend)
+        return std::nullopt;
+
+    QPlatformMediaIntegration *integration = QPlatformMediaIntegration::instance();
+    QString mediaBackend = QString(integration->name());
+    if (mediaBackend.compare(*s_requestedMediaBackend, Qt::CaseInsensitive) != 0) {
+        return u"Requested media backend \"%1\" but got \"%2\"."_s.arg(
+            *s_requestedMediaBackend,
+            mediaBackend);
+    }
+    return std::nullopt;
 }
