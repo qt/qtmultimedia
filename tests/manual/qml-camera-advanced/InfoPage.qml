@@ -77,7 +77,8 @@ ColumnLayout {
                 Layout.minimumWidth: 0
                 wrapMode: Text.WordWrap
                 color: "red"
-                text: "QT_MEDIA_BACKEND is set in the environment; the selection above is ignored."
+                text: "QT_MEDIA_BACKEND is set in the environment, or --media-backend on the command "
+                    + "line; the selection above is ignored."
                 visible: QtMultimediaPrivate.backendOverriddenByEnvironment
             }
         }
@@ -138,7 +139,8 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 color: "red"
                 text: "QSG_RHI_BACKEND, QT_QUICK_BACKEND or QMLSCENE_DEVICE is set in the "
-                    + "environment; the selection above is ignored."
+                    + "environment, or --graphics-api on the command line; the selection above "
+                    + "is ignored."
                 visible: QtMultimediaPrivate.graphicsApiOverriddenByEnvironment
             }
         }

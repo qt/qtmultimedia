@@ -103,7 +103,16 @@ ApplicationWindow {
         function onVideoFrameChanged() {
             window.lastFrameInfo = VideoFrameInspector.inspectLatest(
                 mainCaptureSession.videoOutput.videoSink)
+            startupActions.handleFrame()
         }
+    }
+
+    StartupActions {
+        id: startupActions
+        camera: myCamera
+        mediaDevices: mediaDevicesHelper
+        recorder: mainRecorder
+        permission: cameraPermission
     }
 
     // If permission not granted, display text
@@ -125,7 +134,7 @@ ApplicationWindow {
         opacity: window.backgroundOpacity
 
         // Position and size
-        visible: window.showingSmallPanel
+        visible: window.showingSmallPanel && !StartupOptions.noGui
         anchors.bottom: parent.bottom
         width: Math.min(implicitWidth, parent.width)
         height: window.isLandscape
@@ -146,6 +155,7 @@ ApplicationWindow {
 
     Pane {
         background: null
+        visible: !StartupOptions.noGui
 
         ColumnLayout {
             Button {

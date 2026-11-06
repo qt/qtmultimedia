@@ -27,6 +27,8 @@ qt_add_executable(qml-camera-advanced WIN32 MACOSX_BUNDLE
     imagefileinspector.cpp
     recordingdirectory.h
     recordingdirectory.cpp
+    startupoptions.h
+    startupoptions.cpp
 )
 
 set_target_properties(qml-camera-advanced PROPERTIES
@@ -53,6 +55,7 @@ qt_add_qml_module(qml-camera-advanced
         CameraHelper.qml
         ImageCaptureHelper.qml
         MediaDevicesHelper.qml
+        StartupActions.qml
 )
 
 target_link_libraries(qml-camera-advanced PUBLIC
