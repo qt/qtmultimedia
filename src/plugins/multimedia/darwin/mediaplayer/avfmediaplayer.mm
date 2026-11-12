@@ -775,6 +775,13 @@ void AVFMediaPlayer::setAudioOutput(QPlatformAudioOutput *output)
     if (m_audioOutput)
         m_audioOutput->q->disconnect(this);
     m_audioOutput = output;
+
+    // Changing the audio device makes AVPlayer synchronously rebuild its internal
+    // player while the item is still playing. Not needed when the player is about
+    // to be unloaded anyway.
+    if (qmediaplayerDestructorCalled)
+        return;
+
     if (m_audioOutput) {
         connect(m_audioOutput->q, &QAudioOutput::deviceChanged, this, &AVFMediaPlayer::updateAudioOutputDevice);
         connect(m_audioOutput->q, &QAudioOutput::volumeChanged, this, &AVFMediaPlayer::setVolume);
