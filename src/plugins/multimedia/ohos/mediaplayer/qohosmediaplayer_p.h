@@ -28,6 +28,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 
@@ -65,9 +66,25 @@ public:
     int trackCount(TrackType type) override;
     QMediaMetaData trackMetaData(TrackType type, int streamNumber) override;
     int activeTrack(TrackType type) override;
+    void setActiveTrack(TrackType type, int streamNumber) override;
     QMediaMetaData metaData() const override;
 
 private:
+    struct TrackInfo
+    {
+        struct Entry
+        {
+            QMediaMetaData metaData;
+            int ohTrackIndex = -1;
+        };
+        std::vector<Entry> entries;
+        int currentIndex = -1;
+    };
+
+    void updateTracks();
+    bool updateActiveTracks();
+    void clearTracks();
+
     // Called from Qt thread, dispatched from native callbacks.
     void handleStateChange(AVPlayerState newState);
     void handleEndOfStream();
@@ -113,8 +130,7 @@ private:
     int m_videoWidth{ 0 };
     int m_videoHeight{ 0 };
     float m_bufferProgress{ 0.0f };
-    bool m_hasVideoTrack{ false };
-    bool m_hasAudioTrack{ false };
+    TrackTypeMap<TrackInfo> m_tracks;
     qreal m_playbackRate{ 1.0 };
     bool m_seekable{ false };
     bool m_pendingPlay{ false };
