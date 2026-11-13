@@ -22,14 +22,68 @@
 #include <QtCore/qloggingcategory.h>
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qpointer.h>
+#include <QtCore/qlocale.h>
+
+#include <algorithm>
+#include <optional>
 
 #include <multimedia/player_framework/native_averrors.h>
 
 QT_BEGIN_NAMESPACE
 
 static constexpr int surfaceWaitTimeoutMs = 500;
+static constexpr QStringView undeterminedLanguageCode = u"und";
 
 namespace {
+
+using TrackType = QPlatformMediaPlayer::TrackType;
+
+std::optional<TrackType> tryToGetTrackTypeForOhMediaType(int32_t ohMediaType)
+{
+    switch (ohMediaType) {
+    case MEDIA_TYPE_AUD:
+        return TrackType::AudioStream;
+    case MEDIA_TYPE_VID:
+        return TrackType::VideoStream;
+    case MEDIA_TYPE_SUBTITLE:
+        return TrackType::SubtitleStream;
+    default:
+        return std::nullopt;
+    }
+}
+
+QString readFormatValue(OH_AVFormat *format, const char *key)
+{
+    const char *value = nullptr;
+    if (!OH_AVFormat_GetStringValue(format, key, &value) || !value)
+        return {};
+    return QString::fromUtf8(value);
+}
+
+struct AVFormatDeleter
+{
+    void operator()(OH_AVFormat *format) const { OH_AVFormat_Destroy(format); }
+};
+using AVFormatPtr = std::unique_ptr<OH_AVFormat, AVFormatDeleter>;
+
+AVFormatPtr tryGetTrackDescription(OH_AVPlayer *player, uint32_t index)
+{
+    return AVFormatPtr(OH_AVPlayer_GetTrackDescription(player, index));
+}
+
+QMediaMetaData trackMetaDataFor(OH_AVFormat *format)
+{
+    QMediaMetaData md;
+    const QString language = readFormatValue(format, OH_MD_KEY_LANGUAGE);
+    if (!language.isEmpty() && language != undeterminedLanguageCode) {
+        md.insert(QMediaMetaData::Language,
+                  QVariant::fromValue(QLocale::codeToLanguage(language, QLocale::ISO639Part2)));
+    }
+    const QString title = readFormatValue(format, OH_MD_KEY_TITLE);
+    if (!title.isEmpty())
+        md.insert(QMediaMetaData::Title, title);
+    return md;
+}
 
 QMediaPlayer::MediaStatus mediaStatusFor(AVPlayerState state, bool atEnd)
 {
@@ -439,27 +493,55 @@ void QOhosMediaPlayer::setVideoSink(QVideoSink *sink)
 
 int QOhosMediaPlayer::trackCount(TrackType type)
 {
-    // OH_AVPlayer doesn't enumerate per-stream metadata up front; expose the
-    // detected presence of audio/video as a single default track so QMediaPlayer
-    // consumers can ask for activeTrack(0) and get a sensible answer.
-    switch (type) {
-    case TrackType::VideoStream:
-        return m_hasVideoTrack ? 1 : 0;
-    case TrackType::AudioStream:
-        return m_hasAudioTrack ? 1 : 0;
-    case TrackType::SubtitleStream:
-        break;
-    }
-    return 0;
+    return static_cast<int>(m_tracks[type].entries.size());
 }
 
 QMediaMetaData QOhosMediaPlayer::trackMetaData(TrackType type, int streamNumber)
 {
-    if (streamNumber != 0 || trackCount(type) == 0)
+    const auto &entries = m_tracks[type].entries;
+    if (streamNumber < 0 || streamNumber >= static_cast<int>(entries.size()))
         return {};
-    QMediaMetaData md;
-    md.insert(QMediaMetaData::Language, QVariant::fromValue(QLocale::AnyLanguage));
-    return md;
+    return entries.at(streamNumber).metaData;
+}
+
+int QOhosMediaPlayer::activeTrack(TrackType type)
+{
+    return m_tracks[type].currentIndex;
+}
+
+void QOhosMediaPlayer::setActiveTrack(TrackType type, int streamNumber)
+{
+    if (streamNumber < -1 || streamNumber >= static_cast<int>(m_tracks[type].entries.size()))
+        return;
+
+    if (!m_player || type == TrackType::VideoStream)
+        return;
+
+    const int currentIdx = m_tracks[type].currentIndex;
+    if (currentIdx == streamNumber)
+        return;
+
+    OH_AVErrCode result = AV_ERR_OK;
+    if (streamNumber >= 0) {
+        result = OH_AVPlayer_SelectTrack(m_player,
+                                         m_tracks[type].entries.at(streamNumber).ohTrackIndex);
+    } else {
+        if (type == TrackType::AudioStream) {
+            qCWarning(qLcOhosMediaPlugin) << "Disabling the audio track is not supported";
+            return;
+        }
+        result = OH_AVPlayer_DeselectTrack(m_player,
+                                           m_tracks[type].entries.at(currentIdx).ohTrackIndex);
+    }
+
+    if (result != AV_ERR_OK) {
+        qCWarning(qLcOhosMediaPlugin) << "Failed to select track" << streamNumber << "of" << type
+                                      << "error" << int(result);
+        return;
+    }
+
+    m_tracks[type].currentIndex = streamNumber;
+    activeTracksChanged();
 }
 
 QMediaMetaData QOhosMediaPlayer::metaData() const
@@ -472,9 +554,70 @@ QMediaMetaData QOhosMediaPlayer::metaData() const
     return md;
 }
 
-int QOhosMediaPlayer::activeTrack(TrackType type)
+void QOhosMediaPlayer::updateTracks()
 {
-    return trackCount(type) > 0 ? 0 : -1;
+    const bool loaded = std::any_of(m_tracks.begin(), m_tracks.end(),
+                                    [](const TrackInfo &info) { return !info.entries.empty(); });
+    if (!loaded) {
+        TrackTypeMap<TrackInfo> tracks;
+        const uint32_t playerTrackCount = OH_AVPlayer_GetTrackCount(m_player);
+        for (uint32_t i = 0; i < playerTrackCount; ++i) {
+            const auto format = tryGetTrackDescription(m_player, i);
+            if (!format)
+                continue;
+            int32_t ohTrackType = -1;
+            OH_AVFormat_GetIntValue(format.get(), OH_MD_KEY_TRACK_TYPE, &ohTrackType);
+            if (const auto type = tryToGetTrackTypeForOhMediaType(ohTrackType)) {
+                int32_t ohTrackIndex = int32_t(i);
+                OH_AVFormat_GetIntValue(format.get(), OH_PLAYER_MD_KEY_TRACK_INDEX, &ohTrackIndex);
+                tracks[*type].entries.push_back({ trackMetaDataFor(format.get()), ohTrackIndex });
+            }
+        }
+        m_tracks = std::move(tracks);
+        tracksChanged();
+    }
+
+    if (updateActiveTracks() || !loaded)
+        activeTracksChanged();
+}
+
+bool QOhosMediaPlayer::updateActiveTracks()
+{
+    bool changed = false;
+    const auto setCurrentIndex = [&](TrackType type, int index) {
+        if (m_tracks[type].currentIndex != index) {
+            m_tracks[type].currentIndex = index;
+            changed = true;
+        }
+    };
+
+    const auto &videoEntries = m_tracks[TrackType::VideoStream].entries;
+    setCurrentIndex(TrackType::VideoStream, videoEntries.empty() ? -1 : 0);
+
+    const auto &audioEntries = m_tracks[TrackType::AudioStream].entries;
+    int audioIndex = audioEntries.empty() ? -1 : 0;
+    int32_t ohTrackIndex = -1;
+    if (OH_AVPlayer_GetCurrentTrack(m_player, MEDIA_TYPE_AUD, &ohTrackIndex) == AV_ERR_OK) {
+        for (size_t i = 0; i < audioEntries.size(); ++i) {
+            if (audioEntries[i].ohTrackIndex == ohTrackIndex) {
+                audioIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    setCurrentIndex(TrackType::AudioStream, audioIndex);
+    return changed;
+}
+
+void QOhosMediaPlayer::clearTracks()
+{
+    const bool hadTracks = std::any_of(m_tracks.begin(), m_tracks.end(),
+                                       [](const TrackInfo &info) { return !info.entries.empty(); });
+    m_tracks = {};
+    if (hadTracks) {
+        tracksChanged();
+        activeTracksChanged();
+    }
 }
 
 void QOhosMediaPlayer::onVideoSurfaceReady()
@@ -518,18 +661,11 @@ void QOhosMediaPlayer::handleStateChange(AVPlayerState newState)
         const bool hasVideo = videoWidth > 0 && videoHeight > 0;
         if (hasVideo && m_videoOutput)
             m_videoOutput->setVideoSize(QSize{ videoWidth, videoHeight });
-        videoAvailableChanged(hasVideo);
-        audioAvailableChanged(true);
-        const bool prevHasVideo = m_hasVideoTrack;
-        const bool prevHasAudio = m_hasAudioTrack;
-        m_hasVideoTrack = hasVideo;
-        m_hasAudioTrack = true;
-        if (prevHasVideo != m_hasVideoTrack || prevHasAudio != m_hasAudioTrack) {
-            tracksChanged();
-            activeTracksChanged();
-        }
         m_videoWidth = videoWidth;
         m_videoHeight = videoHeight;
+        updateTracks();
+        videoAvailableChanged(!m_tracks[TrackType::VideoStream].entries.empty());
+        audioAvailableChanged(!m_tracks[TrackType::AudioStream].entries.empty());
         metaDataChanged();
 
         // OH_AVPlayer_SetVolume is rejected before the player is prepared.
@@ -613,16 +749,10 @@ void QOhosMediaPlayer::releasePlayer()
 void QOhosMediaPlayer::clearSource()
 {
     m_sourceFile.reset();
-    const bool changed = m_hasVideoTrack || m_hasAudioTrack;
-    m_hasVideoTrack = false;
-    m_hasAudioTrack = false;
+    clearTracks();
     const bool hadMetadata = m_duration > 0 || m_videoWidth > 0 || m_videoHeight > 0;
     m_videoWidth = 0;
     m_videoHeight = 0;
-    if (changed) {
-        tracksChanged();
-        activeTracksChanged();
-    }
     if (hadMetadata)
         metaDataChanged();
 }

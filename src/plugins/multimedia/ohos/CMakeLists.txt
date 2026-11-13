@@ -32,6 +32,7 @@ qt_internal_add_plugin(QOhosMediaPlugin
         Qt::GuiPrivate
         avplayer
         native_media_codecbase
+        native_media_core
         native_image
         native_buffer
         native_window
