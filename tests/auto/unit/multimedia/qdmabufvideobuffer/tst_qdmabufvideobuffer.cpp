@@ -6,6 +6,7 @@
 #include <QtMultimedia/private/qdmabuftextureimporter_p.h>
 #include <QtMultimedia/private/qdmabufvideobuffer_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
+#include <QtMultimedia/private/qvideoframe_p.h>
 #include <QtMultimedia/private/qvideotexturehelper_p.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qoffscreensurface.h>
@@ -83,6 +84,7 @@ class tst_QDmaBufVideoBuffer : public QObject
 private slots:
     void map_roundTripsPixelData_whenGivenUdmabufBackedPlane();
     void mapTextures_roundTripsPixelData_whenGivenUdmabufBackedPlane();
+    void copyToCpuMemory_roundTripsPixelData_whenGivenUdmabufBackedPlane();
     void map_roundTripsPixelData_whenGivenUdmabufBackedNV12Planes();
     void mapTextures_exposesBothHandles_whenGivenUdmabufBackedNV12Planes();
     void mapTextures_exposesSingleHandle_whenGivenUdmabufBackedNV12PlanesSingleImage();
@@ -123,6 +125,50 @@ void tst_QDmaBufVideoBuffer::map_roundTripsPixelData_whenGivenUdmabufBackedPlane
     QCOMPARE(QByteArray(reinterpret_cast<const char *>(mapData.data[0]), stride * height), pixels);
 
     buffer.unmap();
+}
+
+void tst_QDmaBufVideoBuffer::copyToCpuMemory_roundTripsPixelData_whenGivenUdmabufBackedPlane()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    const QByteArray pixels = solidColorPixels();
+    const quint64 bufferSize = udmabufPageAlignedSize(pixels.size());
+
+    QUniqueFileDescriptorHandle memfd =
+            createUdmabufTestMemfd(pixels, bufferSize, "tst_qdmabufvideobuffer");
+    if (!memfd)
+        QSKIP("Could not create a memfd-backed test buffer");
+
+    QUniqueFileDescriptorHandle dmabufFd = createUdmabufFd(memfd, bufferSize);
+    if (!dmabufFd)
+        QSKIP("Could not wrap the test buffer as a udmabuf dma-buf fd");
+
+    QSpan<const DRMFormat> drmFormats =
+            dmaBufFourccFromPixelFormat(QVideoFrameFormat::Format_RGBA8888);
+    QVERIFY(!drmFormats.empty());
+
+    DmaBufPlane plane;
+    plane.fd = dmabufFd.get();
+    plane.offset = 0;
+    plane.pitch = stride;
+    plane.drmFormat = drmFormats[0];
+
+    // Declared after the fds so the frame, and the dma-buf it references, go first.
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::make_unique<QDmaBufVideoBuffer>(QVideoFrameFormat::Format_RGBA8888,
+                                                 QSize(width, height), QSpan(&plane, 1)),
+            QVideoFrameFormat(QSize(width, height), QVideoFrameFormat::Format_RGBA8888));
+
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
+    QVERIFY(clone.isValid());
+    QCOMPARE(clone.pixelFormat(), QVideoFrameFormat::Format_RGBA8888);
+    QCOMPARE(clone.size(), QSize(width, height));
+
+    QVERIFY(clone.map(QVideoFrame::ReadOnly));
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(clone.bits(0)), clone.mappedBytes(0)),
+             pixels);
+    clone.unmap();
 }
 
 void tst_QDmaBufVideoBuffer::mapTextures_roundTripsPixelData_whenGivenUdmabufBackedPlane()

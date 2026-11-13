@@ -131,6 +131,7 @@ public:
     qreal streamFrameRate() const;
 
     QImage toImage() const;
+    QVideoFrame copyToCpuMemory() const;
 
     struct PaintOptions {
         QColor backgroundColor = Qt::transparent;

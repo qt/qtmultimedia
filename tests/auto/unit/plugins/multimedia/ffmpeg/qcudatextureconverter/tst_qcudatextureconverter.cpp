@@ -200,6 +200,9 @@ private slots:
     void map_returnsRealPixelData_forHwFrame_data();
     void map_returnsRealPixelData_forHwFrame();
 
+    void copyToCpuMemory_returnsRealPixelData_forHwFrame_data();
+    void copyToCpuMemory_returnsRealPixelData_forHwFrame();
+
     void createTextureHandles_reusesPlaneResources_onSecondCall();
 };
 
@@ -396,6 +399,58 @@ void tst_QCudaTextureConverter::map_returnsRealPixelData_forHwFrame()
     const q23::expected<void, QString> result =
             verifyMappedHwFrame(std::move(frameContext->hwFrame), frameContext->planeTexels);
     QVERIFY2(result.has_value(), result ? "" : qPrintable(result.error()));
+}
+
+void tst_QCudaTextureConverter::copyToCpuMemory_returnsRealPixelData_forHwFrame_data()
+{
+    QTest::addColumn<QVideoFrameFormat::PixelFormat>("pixelFormat");
+
+    const std::pair<const char *, QVideoFrameFormat::PixelFormat> pixelFormats[] = {
+        { "NV12", QVideoFrameFormat::Format_NV12 },
+        { "NV21", QVideoFrameFormat::Format_NV21 },
+        { "P010", QVideoFrameFormat::Format_P010 },
+        { "P016", QVideoFrameFormat::Format_P016 },
+    };
+
+    for (const auto &pixelFormat : pixelFormats)
+        QTest::addRow("%s", pixelFormat.first) << pixelFormat.second;
+}
+
+// The CPU clone of a CUDA hw frame copies the planes that QFFmpegVideoBuffer::map() returns, i.e.
+// av_hwframe_transfer_data() output, so it must match the source texels and keep the
+// frame's format. The clone is CPU-only, so this test does not need a QRhi.
+void tst_QCudaTextureConverter::copyToCpuMemory_returnsRealPixelData_forHwFrame()
+{
+    QFETCH(QVideoFrameFormat::PixelFormat, pixelFormat);
+
+    const QSize frameSize(64, 64);
+    q23::expected<HwFrameContext, QString> frameContext = createCudaFrame(pixelFormat, frameSize);
+    if (!frameContext)
+        QSKIP(qPrintable(u"Could not create a CUDA hw frame on this system: "_s
+                         + frameContext.error()));
+
+    auto buffer = std::make_unique<QFFmpegVideoBuffer>(std::move(frameContext->hwFrame));
+    QVideoFrame source = QVideoFramePrivate::createFrame(std::move(buffer),
+                                                         QVideoFrameFormat(frameSize, pixelFormat));
+
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
+    QVERIFY(clone.isValid());
+    QCOMPARE(clone.pixelFormat(), pixelFormat);
+    QCOMPARE(clone.size(), frameSize);
+
+    QVERIFY(clone.map(QVideoFrame::ReadOnly));
+    const auto *desc = QVideoTextureHelper::textureDescription(pixelFormat);
+    QCOMPARE(desc->nplanes, int(frameContext->planeTexels.size()));
+    for (int plane = 0; plane < desc->nplanes; ++plane) {
+        const int width = desc->widthForPlane(frameSize.width(), plane);
+        const int height = desc->heightForPlane(frameSize.height(), plane);
+        const q23::expected<void, QString> result =
+                QtMultimediaTest::comparePlaneRows(clone.bits(plane), clone.bytesPerLine(plane),
+                                                   width, height, frameContext->planeTexels[plane]);
+        QVERIFY2(result.has_value(),
+                 result ? "" : qPrintable(u"plane %1: %2"_s.arg(plane).arg(result.error())));
+    }
+    clone.unmap();
 }
 
 void tst_QCudaTextureConverter::createTextureHandles_reusesPlaneResources_onSecondCall()

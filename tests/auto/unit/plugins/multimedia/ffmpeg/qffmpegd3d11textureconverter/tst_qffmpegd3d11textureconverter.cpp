@@ -173,6 +173,9 @@ private slots:
     void map_returnsRealPixelData_forHwFrame_data();
     void map_returnsRealPixelData_forHwFrame();
 
+    void copyToCpuMemory_returnsRealPixelData_forHwFrame_data();
+    void copyToCpuMemory_returnsRealPixelData_forHwFrame();
+
     void createTextureHandles_splitsPlanes_whenRhiIsD3D12_data();
     void createTextureHandles_splitsPlanes_whenRhiIsD3D12();
 
@@ -474,6 +477,79 @@ void tst_QFFmpegD3D11TextureConverter::map_returnsRealPixelData_forHwFrame()
 
     const q23::expected<void, QString> result = verifyMappedHwFrame(std::move(frame), planeTexels);
     QVERIFY2(result.has_value(), result ? "" : qPrintable(result.error()));
+}
+
+void tst_QFFmpegD3D11TextureConverter::copyToCpuMemory_returnsRealPixelData_forHwFrame_data()
+{
+    QTest::addColumn<QVideoFrameFormat::PixelFormat>("pixelFormat");
+
+    QTest::newRow("NV12") << QVideoFrameFormat::Format_NV12;
+    QTest::newRow("P010") << QVideoFrameFormat::Format_P010;
+    QTest::newRow("BGRA") << QVideoFrameFormat::Format_BGRA8888;
+}
+
+// The CPU clone of a D3D11VA hw frame copies the planes that QFFmpegVideoBuffer::map() returns, so it
+// must keep the source format and size and copy the same texels that map() returns.
+void tst_QFFmpegD3D11TextureConverter::copyToCpuMemory_returnsRealPixelData_forHwFrame()
+{
+    QFETCH(QVideoFrameFormat::PixelFormat, pixelFormat);
+
+    AVBufferUPtr framesCtx;
+    AVFrameUPtr frame;
+    QList<QByteArray> planeTexels;
+
+    switch (pixelFormat) {
+    case QVideoFrameFormat::Format_NV12: {
+        framesCtx = createD3D11FramesContext(m_deviceCtx.get(), kFrameSize, AV_PIX_FMT_NV12);
+        QVERIFY(framesCtx);
+        frame = createNv12TestFrame(framesCtx.get(), *m_device, kFrameSize, 0x40, 0x60, 0x80);
+        planeTexels = { QByteArray(1, char(0x40)), makeBytes({ 0x60, 0x80 }) };
+        break;
+    }
+    case QVideoFrameFormat::Format_P010: {
+        framesCtx = createD3D11FramesContext(m_deviceCtx.get(), kFrameSize, AV_PIX_FMT_P010);
+        QVERIFY(framesCtx);
+        frame = createP010TestFrame(framesCtx.get(), *m_device, kFrameSize, 0x141, 0x161, 0x181);
+        const auto toBytes = [](quint16 value) {
+            const quint16 shifted = quint16(value << 6);
+            return QByteArray(reinterpret_cast<const char *>(&shifted), sizeof(shifted));
+        };
+        planeTexels = { toBytes(0x141), toBytes(0x161) + toBytes(0x181) };
+        break;
+    }
+    case QVideoFrameFormat::Format_BGRA8888: {
+        framesCtx = createD3D11FramesContext(m_deviceCtx.get(), kFrameSize, AV_PIX_FMT_BGRA);
+        QVERIFY(framesCtx);
+        const QByteArray texel = makeBytes({ 0x11, 0x22, 0x33, 0x44 });
+        frame = createBgraTestFrame(framesCtx.get(), *m_device, kFrameSize, texel);
+        planeTexels = { texel };
+        break;
+    }
+    default:
+        Q_UNREACHABLE();
+    }
+    QVERIFY(frame);
+
+    auto buffer = std::make_unique<QFFmpegVideoBuffer>(std::move(frame));
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::move(buffer), QVideoFrameFormat(kFrameSize, pixelFormat));
+
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
+    QVERIFY(clone.isValid());
+    QCOMPARE(clone.pixelFormat(), pixelFormat);
+    QCOMPARE(clone.size(), kFrameSize);
+
+    QVERIFY(clone.map(QVideoFrame::ReadOnly));
+    const auto *desc = QVideoTextureHelper::textureDescription(pixelFormat);
+    QCOMPARE(desc->nplanes, planeTexels.size());
+    for (int plane = 0; plane < desc->nplanes; ++plane) {
+        const int width = desc->widthForPlane(kFrameSize.width(), plane);
+        const int height = desc->heightForPlane(kFrameSize.height(), plane);
+        const q23::expected<void, QString> result = QtMultimediaTest::comparePlaneRows(
+                clone.bits(plane), clone.bytesPerLine(plane), width, height, planeTexels[plane]);
+        QVERIFY2(result.has_value(), result ? "" : qPrintable(result.error()));
+    }
+    clone.unmap();
 }
 
 void tst_QFFmpegD3D11TextureConverter::createTextureHandles_splitsPlanes_whenRhiIsD3D12_data()

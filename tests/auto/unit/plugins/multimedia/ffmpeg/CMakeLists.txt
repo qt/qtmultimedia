@@ -11,6 +11,7 @@ add_subdirectory(tst_ffmpeg_utils)
 
 if(APPLE)
     add_subdirectory(qvideotoolboxtextureconverter)
+    add_subdirectory(qcvimagevideobuffer)
 endif()
 
 if(WIN32)

@@ -42,11 +42,17 @@ QT_DEFINE_QESDP_SPECIALIZATION_DTOR(QVideoFramePrivate);
     A video frame can also have timestamp information associated with it.  These timestamps can be
     used to determine when to start and stop displaying the frame.
 
-    QVideoFrame objects can consume a significant amount of memory or system resources and
-    should not be held for longer than required by the application.
+    \section1 Explicit Sharing
 
-    \note Since video frames can be expensive to copy, QVideoFrame is explicitly shared, so any
-    change made to a video frame will also apply to any copies.
+    QVideoFrame objects can consume a significant amount of memory or system resources and
+    should not be held for longer than required by the application. QVideoFrame is explicitly
+    shared: copy construction and copy assignment are shallow, so a copy refers to the same
+    underlying frame, and any change made through one instance also applies to all of its copies.
+
+    copyToCpuMemory() returns a deep copy that is not shared with the original and holds its data
+    in CPU memory. Use it to keep a frame that is backed by system resources for longer, for
+    example to reduce memory pressure, or to modify a frame without affecting its other shared
+    copies. The result is invalid if the copy fails; check isValid().
 
     \section1 Mapping Video Frames to Memory
 
@@ -64,7 +70,7 @@ QT_DEFINE_QESDP_SPECIALIZATION_DTOR(QVideoFramePrivate);
     \note A mapping should only be held for a short time and be released as
     early as possible with unmap().
 
-    \sa QAbstractVideoBuffer, QVideoFrameFormat, QVideoFrame::MapMode
+    \sa QAbstractVideoBuffer, QVideoFrameFormat, QVideoFrame::MapMode, copyToCpuMemory()
 */
 
 #if QT_DEPRECATED_SINCE(6, 13)
@@ -228,9 +234,10 @@ QVideoFrame::QVideoFrame(std::unique_ptr<QAbstractVideoBuffer> videoBuffer)
 }
 
 /*!
-    Constructs a shallow copy of \a other.  Since QVideoFrame is
-    explicitly shared, these two instances will reflect the same frame.
+    Constructs a shallow copy of \a other. The two instances refer to the same frame, see
+    \l {QVideoFrame#Explicit Sharing}{explicit sharing}.
 
+    \sa copyToCpuMemory()
 */
 QVideoFrame::QVideoFrame(const QVideoFrame &other) = default;
 
@@ -253,9 +260,10 @@ QVideoFrame::QVideoFrame(const QVideoFrame &other) = default;
 */
 
 /*!
-    Assigns the contents of \a other to this video frame.  Since QVideoFrame is
-    explicitly shared, these two instances will reflect the same frame.
+    Assigns a shallow copy of \a other to this video frame. Both instances refer to the same
+    frame, see \l {QVideoFrame#Explicit Sharing}{explicit sharing}.
 
+    \sa copyToCpuMemory()
 */
 QVideoFrame &QVideoFrame::operator =(const QVideoFrame &other) = default;
 
@@ -887,6 +895,29 @@ QImage QVideoFrame::toImage() const
 }
 
 /*!
+    Returns a deep copy of this video frame, with its pixel data held in CPU memory.
+
+    Unlike the copy constructor, the returned frame is not shared with this frame, see
+    \l {QVideoFrame#Explicit Sharing}{explicit sharing}.
+
+    The copy has the same size, pixel format, timing, subtitle text and rotation/mirroring as this
+    frame. Mapping the copy with \l map() does not involve the hardware that produced this frame.
+
+    Copying a frame that is backed by hardware memory reads the frame back to CPU memory,
+    which can be expensive.
+
+    \note The copy can fail if mapping the underlying QAbstractVideoBuffer fails. In that case, the
+    returned frame is invalid.
+
+    \since 6.13
+    \sa map(), toImage()
+*/
+QVideoFrame QVideoFrame::copyToCpuMemory() const
+{
+    return QVideoFramePrivate::copyToCpuMemory(*this);
+}
+
+/*!
     Returns the subtitle text that should be rendered together with this video frame.
 */
 QString QVideoFrame::subtitleText() const
@@ -1083,7 +1114,7 @@ QDebug operator<<(QDebug dbg, const QVideoFrame& f)
 }
 #endif
 
-QVideoFrame QVideoFramePrivate::cloneToCPUMemory(const QVideoFrame &source)
+QVideoFrame QVideoFramePrivate::copyToCpuMemory(const QVideoFrame &source)
 {
     QAbstractVideoBuffer *sourceBuffer = buffer(source);
     if (!sourceBuffer)

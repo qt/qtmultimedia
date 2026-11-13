@@ -34,10 +34,11 @@ private slots:
     void imageBuffer_fixesInputImage_data();
     void imageBuffer_fixesInputImage();
 
-    void cloneToCPUMemory_copiesAllPlanes();
-    void cloneToCPUMemory_isIndependentFromSource();
-    void cloneToCPUMemory_preservesMetadata();
-    void cloneToCPUMemory_returnsInvalidFrame_whenSourceHasNoData();
+    void copyToCpuMemory_copiesAllPlanes();
+    void copyToCpuMemory_isIndependentFromSource();
+    void copyToCpuMemory_preservesMetadata();
+    void copyToCpuMemory_returnsInvalidFrame_whenSourceHasNoData();
+    void copyToCpuMemory_publicApi_returnsCopy();
 
 private:
     void generateImageAndMemoryBuffersWithAllModes() const
@@ -234,7 +235,7 @@ void tst_QVideoBuffers::imageBuffer_fixesInputImage()
         QCOMPARE(m_image.constBits(), underlyingImage.constBits());
 }
 
-void tst_QVideoBuffers::cloneToCPUMemory_copiesAllPlanes()
+void tst_QVideoBuffers::copyToCpuMemory_copiesAllPlanes()
 {
     const QSize size(6, 4);
     auto buffer = std::make_unique<QMultiPlaneMemoryVideoBuffer>(
@@ -246,7 +247,7 @@ void tst_QVideoBuffers::cloneToCPUMemory_copiesAllPlanes()
     QVideoFrame source = QVideoFramePrivate::createFrame(
             std::move(buffer), QVideoFrameFormat(size, QVideoFrameFormat::Format_YUV420P));
 
-    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
     QVERIFY(clone.isValid());
     QCOMPARE(clone.pixelFormat(), QVideoFrameFormat::Format_YUV420P);
     QCOMPARE(clone.size(), size);
@@ -266,14 +267,14 @@ void tst_QVideoBuffers::cloneToCPUMemory_copiesAllPlanes()
     source.unmap();
 }
 
-void tst_QVideoBuffers::cloneToCPUMemory_isIndependentFromSource()
+void tst_QVideoBuffers::copyToCpuMemory_isIndependentFromSource()
 {
     QByteArray data(16, char(1));
     QVideoFrame source = QVideoFramePrivate::createFrame(
             std::make_unique<QMemoryVideoBuffer>(data, 4),
             QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
 
-    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
     QVERIFY(clone.map(QVideoFrame::WriteOnly));
     std::fill_n(clone.bits(0), clone.mappedBytes(0), uchar(2));
     clone.unmap();
@@ -284,7 +285,7 @@ void tst_QVideoBuffers::cloneToCPUMemory_isIndependentFromSource()
     source.unmap();
 }
 
-void tst_QVideoBuffers::cloneToCPUMemory_preservesMetadata()
+void tst_QVideoBuffers::copyToCpuMemory_preservesMetadata()
 {
     QVideoFrame source = QVideoFramePrivate::createFrame(
             std::make_unique<QMemoryVideoBuffer>(QByteArray(16, char(0)), 4),
@@ -293,21 +294,41 @@ void tst_QVideoBuffers::cloneToCPUMemory_preservesMetadata()
     source.setEndTime(2000);
     source.setSubtitleText(QStringLiteral("subtitle"));
 
-    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
     QCOMPARE(clone.startTime(), 1000);
     QCOMPARE(clone.endTime(), 2000);
     QCOMPARE(clone.subtitleText(), QStringLiteral("subtitle"));
     QCOMPARE(clone.surfaceFormat(), source.surfaceFormat());
 }
 
-void tst_QVideoBuffers::cloneToCPUMemory_returnsInvalidFrame_whenSourceHasNoData()
+void tst_QVideoBuffers::copyToCpuMemory_returnsInvalidFrame_whenSourceHasNoData()
 {
     QVideoFrame source = QVideoFramePrivate::createFrame(
             std::make_unique<QMemoryVideoBuffer>(QByteArray{}, 4),
             QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
 
-    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVideoFrame clone = QVideoFramePrivate::copyToCpuMemory(source);
     QCOMPARE(clone.isValid(), false);
+}
+
+void tst_QVideoBuffers::copyToCpuMemory_publicApi_returnsCopy()
+{
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::make_unique<QMemoryVideoBuffer>(QByteArray(16, char(5)), 4),
+            QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
+    source.setStartTime(42);
+
+    QVideoFrame clone = source.copyToCpuMemory();
+    QVERIFY(clone.isValid());
+    QCOMPARE(clone.startTime(), 42);
+    QCOMPARE(clone.surfaceFormat(), source.surfaceFormat());
+    QVERIFY(clone.map(QVideoFrame::ReadOnly));
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(clone.bits(0)), clone.mappedBytes(0)),
+             QByteArray(16, char(5)));
+    clone.unmap();
+
+    QVideoFrame invalid;
+    QCOMPARE(invalid.copyToCpuMemory().isValid(), false);
 }
 
 QTEST_APPLESS_MAIN(tst_QVideoBuffers);
