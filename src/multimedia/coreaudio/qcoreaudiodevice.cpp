@@ -11,7 +11,9 @@
 #include <QtMultimedia/private/qmacosaudiodatautils_p.h>
 #endif
 
+#include <cstddef>
 #include <optional>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 
@@ -79,10 +81,36 @@ namespace {
     const auto propertyAddress =
         makePropertyAddress(kAudioDevicePropertyPreferredChannelLayout, mode);
 
-    if (auto layout = getAudioPropertyWithFlexibleArrayMember<AudioChannelLayout>(deviceId, propertyAddress))
-        return QCoreAudioUtils::fromAudioChannelLayout(layout.get());
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(deviceId, &propertyAddress, 0, nullptr, &size) != noErr)
+        return std::nullopt;
 
-    return std::nullopt;
+    // A layout without channel descriptions is shorter than sizeof(AudioChannelLayout),
+    // which declares one trailing descriptor.
+    constexpr UInt32 headerSize = UInt32(offsetof(AudioChannelLayout, mChannelDescriptions));
+    if (size < headerSize) {
+        printUnableToReadWarning(deviceId, propertyAddress, "Data size is too small:", size, "VS",
+                                 headerSize, "bytes");
+        return std::nullopt;
+    }
+
+    std::vector<std::byte> buffer(size);
+    if (!getAudioPropertyRaw(deviceId, propertyAddress, buffer, /*warnIfMissing=*/false))
+        return std::nullopt;
+
+    const auto *layout = reinterpret_cast<const AudioChannelLayout *>(buffer.data());
+
+    // Never read descriptors past the bytes the system returned.
+    const std::size_t requiredSize = headerSize
+            + std::size_t(layout->mNumberChannelDescriptions) * sizeof(AudioChannelDescription);
+    if (requiredSize > size) {
+        printUnableToReadWarning(deviceId, propertyAddress,
+                                 "Channel descriptions exceed data size:",
+                                 layout->mNumberChannelDescriptions, "VS", size, "bytes");
+        return std::nullopt;
+    }
+
+    return QCoreAudioUtils::fromAudioChannelLayout(layout);
 }
 
 [[nodiscard]] std::optional<QString> qGetDescriptionForCoreAudioDevice(
@@ -96,33 +124,6 @@ namespace {
         return name;
 
     return std::nullopt;
-}
-
-[[nodiscard]] std::optional<int> qSupportedNumberOfChannels(
-        QAudioDevice::Mode mode,
-        AudioDeviceID deviceId)
-{
-    using namespace QCoreAudioUtils;
-
-    const auto audioDevicePropertyStreamsAddress =
-            makePropertyAddress(kAudioDevicePropertyStreams, mode);
-
-    auto streamIDs = getAudioPropertyList<AudioStreamID>(deviceId, audioDevicePropertyStreamsAddress);
-    if (!streamIDs)
-        return std::nullopt;
-
-    const auto propVirtualFormat = makePropertyAddress(kAudioStreamPropertyVirtualFormat, mode);
-
-    int ret{};
-
-    for (auto streamID : *streamIDs) {
-        auto streamDescription = getAudioProperty<AudioStreamBasicDescription>(streamID, propVirtualFormat);
-        if (!streamDescription)
-            continue;
-        ret += streamDescription->mChannelsPerFrame;
-    }
-
-    return ret;
 }
 
 QAudioDevicePrivate::AudioDeviceFormat probeCoreAudioDeviceFormat(AudioDeviceID id,
@@ -147,7 +148,7 @@ QAudioDevicePrivate::AudioDeviceFormat probeCoreAudioDeviceFormat(AudioDeviceID 
     format.minimumSampleRate = QtMultimediaPrivate::allSupportedSampleRates.front();
     format.maximumSampleRate = QtMultimediaPrivate::allSupportedSampleRates.back();
     format.minimumChannelCount = 1;
-    format.maximumChannelCount = qSupportedNumberOfChannels(mode, id).value_or(16);
+    format.maximumChannelCount = QCoreAudioUtils::supportedNumberOfChannels(mode, id).value_or(16);
 
     format.supportedSampleFormats = qAllSupportedSampleFormats();
 
