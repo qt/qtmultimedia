@@ -424,6 +424,31 @@ bool audioObjectSetFramesPerBuffer(AudioObjectID id, int32_t bufferFrames)
     return true;
 }
 
+std::optional<int> supportedNumberOfChannels(QAudioDevice::Mode mode, AudioObjectID deviceId)
+{
+    const auto audioDevicePropertyStreamsAddress =
+            makePropertyAddress(kAudioDevicePropertyStreams, mode);
+
+    auto streamIDs =
+            getAudioPropertyList<AudioStreamID>(deviceId, audioDevicePropertyStreamsAddress);
+    if (!streamIDs)
+        return std::nullopt;
+
+    const auto propVirtualFormat = makePropertyAddress(kAudioStreamPropertyVirtualFormat, mode);
+
+    int ret{};
+
+    for (auto streamID : *streamIDs) {
+        auto streamDescription =
+                getAudioProperty<AudioStreamBasicDescription>(streamID, propVirtualFormat);
+        if (!streamDescription)
+            continue;
+        ret += streamDescription->mChannelsPerFrame;
+    }
+
+    return ret;
+}
+
 #endif
 
 bool audioUnitIsRunning(AudioUnitHandle &audioUnit)
