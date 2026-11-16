@@ -63,8 +63,12 @@ static QList<QAudioDevice> availableAudioDevices(QAudioDevice::Mode mode)
 
     QList<QAudioDevice> devices;
 
-    AudioDeviceID defaultDevice = defaultAudioDevice(mode);
-    if (defaultDevice != 0)
+    const AudioDeviceID defaultDevice = defaultAudioDevice(mode);
+    const bool defaultIsUsable = defaultDevice != 0
+            && QCoreAudioUtils::supportedNumberOfChannels(mode, defaultDevice) != 0;
+
+    // During unplug CoreAudio can still report the removed device as default with no channels.
+    if (defaultIsUsable)
         devices << createAudioDevice(
             true,
             defaultDevice,

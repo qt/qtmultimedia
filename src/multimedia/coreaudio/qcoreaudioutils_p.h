@@ -95,6 +95,7 @@ std::optional<int> audioObjectGetSamplingRate(AudioObjectID);
 std::optional<int> audioObjectFindBestNominalSampleRate(AudioObjectID, QAudioDevice::Mode,
                                                         int rate);
 bool audioObjectSetFramesPerBuffer(AudioObjectID, int32_t bufferFrames);
+std::optional<int> supportedNumberOfChannels(QAudioDevice::Mode, AudioObjectID);
 #endif
 
 } // namespace QCoreAudioUtils
