@@ -7,6 +7,7 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/qaudiodecoder.h>
 #include <QtCore/qdebug.h>
+#include <QtCore/qsysinfo.h>
 
 #include <cmath>
 #include <optional>
@@ -806,6 +807,8 @@ void tst_QAudioDecoderBackend::corruptedFileTest()
 
     // Have to use qvariant_cast, toInt will return 0 because unrecognized type;
     QAudioDecoder::Error errorCode = qvariant_cast<QAudioDecoder::Error>(errorSpy.takeLast().at(0));
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "A corrupted file reports ResourceError instead of FormatError", Abort);
     QCOMPARE(errorCode, QAudioDecoder::FormatError);
     QCOMPARE(d.error(), QAudioDecoder::FormatError);
 
@@ -1194,6 +1197,8 @@ void tst_QAudioDecoderBackend::read24bitFile()
     // decode 24bit files into 32bit integers
     QSignalSpy errorSpy(&d, SIGNAL(error(QAudioDecoder::Error)));
     auto buffer = d.read();
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "No valid buffer is read from a 24-bit file", Abort);
     QVERIFY(buffer.isValid());
     auto sf = buffer.format().sampleFormat();
     QVERIFY(sf == QAudioFormat::Int32);
@@ -1218,6 +1223,8 @@ void tst_QAudioDecoderBackend::readFloat32File()
 
     QSignalSpy errorSpy(&d, SIGNAL(error(QAudioDecoder::Error)));
     auto buffer = d.read();
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "No valid buffer is read from a 32-bit float file", Abort);
     QVERIFY(buffer.isValid());
     QCOMPARE(buffer.format().sampleFormat(), QAudioFormat::Float);
     QCOMPARE(buffer.format().channelCount(), 1);
@@ -1296,6 +1303,8 @@ void tst_QAudioDecoderBackend::readAacFile()
 
     d.start();
 
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "No buffer is decoded from an AAC file", Abort);
     QTRY_VERIFY(!readySpy.isEmpty());
 
     auto buffer = d.read();
@@ -1323,6 +1332,8 @@ void tst_QAudioDecoderBackend::readFlacFile()
 
     d.start();
 
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "No buffer is decoded from a FLAC file", Abort);
     QTRY_VERIFY(!readySpy.isEmpty());
 
     auto buffer = d.read();

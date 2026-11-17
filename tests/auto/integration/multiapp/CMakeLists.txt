@@ -14,6 +14,8 @@ qt_internal_multimedia_add_test(tst_multiapp
     LIBRARIES
         Qt::Core
         Qt::MultimediaPrivate
+    LABELS
+        gstreamer-ci-nightly
 )
 
 set(resources_resource_files

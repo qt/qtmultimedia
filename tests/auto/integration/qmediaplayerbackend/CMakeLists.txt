@@ -68,4 +68,6 @@ qt_internal_multimedia_add_test(tst_qmediaplayerbackend
         testdata/with_date.mp4
         testdata/with_date_and_creation_time.mp4
         testdata/with_qtdate_and_creation_time.mov
+    LABELS
+        gstreamer-ci-nightly
 )

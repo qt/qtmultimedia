@@ -19,4 +19,6 @@ qt_internal_multimedia_add_test(tst_qsamplecachebackend
     TESTDATA
         testdata/nokia-tune.mp3
         testdata/test.wav
+    LABELS
+        gstreamer-ci-nightly
 )
