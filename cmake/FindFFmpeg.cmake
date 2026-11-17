@@ -297,6 +297,14 @@ foreach (_component ${FFmpeg_FIND_COMPONENTS})
             target_compile_options(${_target} INTERFACE "${${_component}_CFLAGS}")
             target_include_directories(${_target} INTERFACE "${${_component}_INCLUDE_DIR}")
             target_link_libraries(${_target} INTERFACE "${${_component}_LIBRARY}")
+            if(NOT ${_component}_SHARED_LIBRARIES)
+                # Static FFmpeg may ship its own static dependencies next to it
+                target_link_directories(${_target} INTERFACE "${${_component}_LIBRARY_DIR}")
+                if (UNIX AND NOT APPLE)
+                    # Static FFmpeg may bundle a static libsrt, don't export its symbols
+                    target_link_options(${_target} INTERFACE "-Wl,--exclude-libs=libsrt")
+                endif ()
+            endif()
 
             __ffmpeg_internal_set_dependencies(${_component})
             if (UNIX AND NOT APPLE)
