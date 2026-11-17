@@ -334,7 +334,7 @@ qt_feature("ffmpeg" PRIVATE
 # downstream targets that stubbed ffmpeg is used
 qt_feature("ffmpeg_stubs" PRIVATE
     LABEL     "FFmpeg stubs"
-    CONDITION QT_FEATURE_ffmpeg AND FFMPEG_STUBS
+    CONDITION QT_FEATURE_ffmpeg AND FFMPEG_STUBS AND FFMPEG_SHARED_LIBRARIES
 )
 
 qt_feature("libcamera" PRIVATE
