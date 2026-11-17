@@ -254,6 +254,29 @@ INIT_FUNC(X509_set_subject_name);
 INIT_FUNC(X509_set_version);
 INIT_FUNC(X509_sign);
 
+// Functions used by libsrt
+
+INIT_FUNC(ERR_print_errors_fp);
+INIT_FUNC(EVP_CIPHER_CTX_ctrl);
+INIT_FUNC(EVP_CIPHER_CTX_free);
+INIT_FUNC(EVP_CIPHER_CTX_new);
+INIT_FUNC(EVP_CIPHER_CTX_set_padding);
+INIT_FUNC(EVP_CipherFinal_ex);
+INIT_FUNC(EVP_CipherInit_ex);
+INIT_FUNC(EVP_CipherUpdate);
+INIT_FUNC(EVP_DecryptInit_ex);
+INIT_FUNC(EVP_EncryptInit_ex);
+INIT_FUNC(EVP_aes_128_ctr);
+INIT_FUNC(EVP_aes_128_ecb);
+INIT_FUNC(EVP_aes_128_gcm);
+INIT_FUNC(EVP_aes_192_ctr);
+INIT_FUNC(EVP_aes_192_ecb);
+INIT_FUNC(EVP_aes_192_gcm);
+INIT_FUNC(EVP_aes_256_ctr);
+INIT_FUNC(EVP_aes_256_ecb);
+INIT_FUNC(EVP_aes_256_gcm);
+INIT_FUNC(PKCS5_PBKDF2_HMAC_SHA1);
+
 END_INIT_FUNCS()
 
 //////////// Define
@@ -471,3 +494,26 @@ DEFINE_FUNC(X509_set_pubkey, 2);
 DEFINE_FUNC(X509_set_subject_name, 2);
 DEFINE_FUNC(X509_set_version, 2);
 DEFINE_FUNC(X509_sign, 3);
+
+// Functions used by libsrt
+
+DEFINE_FUNC(ERR_print_errors_fp, 1);
+DEFINE_FUNC(EVP_CIPHER_CTX_ctrl, 4, 0);
+DEFINE_FUNC(EVP_CIPHER_CTX_free, 1);
+DEFINE_FUNC(EVP_CIPHER_CTX_new, 0);
+DEFINE_FUNC(EVP_CIPHER_CTX_set_padding, 2, 0);
+DEFINE_FUNC(EVP_CipherFinal_ex, 3, 0);
+DEFINE_FUNC(EVP_CipherInit_ex, 6, 0);
+DEFINE_FUNC(EVP_CipherUpdate, 5, 0);
+DEFINE_FUNC(EVP_DecryptInit_ex, 5, 0);
+DEFINE_FUNC(EVP_EncryptInit_ex, 5, 0);
+DEFINE_FUNC(EVP_aes_128_ctr, 0);
+DEFINE_FUNC(EVP_aes_128_ecb, 0);
+DEFINE_FUNC(EVP_aes_128_gcm, 0);
+DEFINE_FUNC(EVP_aes_192_ctr, 0);
+DEFINE_FUNC(EVP_aes_192_ecb, 0);
+DEFINE_FUNC(EVP_aes_192_gcm, 0);
+DEFINE_FUNC(EVP_aes_256_ctr, 0);
+DEFINE_FUNC(EVP_aes_256_ecb, 0);
+DEFINE_FUNC(EVP_aes_256_gcm, 0);
+DEFINE_FUNC(PKCS5_PBKDF2_HMAC_SHA1, 7, 0);
