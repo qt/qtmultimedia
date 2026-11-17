@@ -17,6 +17,9 @@ qt_internal_multimedia_add_test(tst_qmediacapturesession
         Qt::MultimediaPrivate
         Qt::MultimediaWidgets
         Qt::MultimediaTestLibPrivate
+    # Times out on GStreamer in CI.
+    # LABELS
+    #     gstreamer-ci-nightly
 )
 
 if(OHOS)

@@ -39,6 +39,14 @@ instructions:
 
     - type: Group
       instructions:
+        - !include "{{qt/qtmultimedia}}/run_gstreamer_backend_tests_nightly.yaml"
+      enable_if:
+        condition: property
+        property: features
+        contains_value: GStreamerMediaBackendNightlyTests
+
+    - type: Group
+      instructions:
         - !include "{{qt/qtmultimedia}}/run_ffmpeg_backend_tests.yaml"
         - !include "{{qt/qtmultimedia}}/run_pipewire_camera_tests.yaml"
         - !include "{{qt/qtbase}}/coin_module_test_docs.yaml"
@@ -51,3 +59,6 @@ instructions:
           - condition: property
             property: features
             not_contains_value: WindowsNativeMediaBackendTests
+          - condition: property
+            property: features
+            not_contains_value: GStreamerMediaBackendNightlyTests

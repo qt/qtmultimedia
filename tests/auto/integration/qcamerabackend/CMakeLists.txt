@@ -16,6 +16,8 @@ qt_internal_multimedia_add_test(tst_qcamerabackend
         Qt::Gui
         Qt::MultimediaPrivate
         Qt::MultimediaTestLibPrivate
+    LABELS
+        gstreamer-ci-nightly
 )
 
 if(QT_FEATURE_pipewire AND QT_FEATURE_dbus)

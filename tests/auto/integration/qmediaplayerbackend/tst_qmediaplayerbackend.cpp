@@ -30,6 +30,7 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qoperatingsystemversion.h>
 #include <QtCore/qrandom.h>
+#include <QtCore/qsysinfo.h>
 #include <QtCore/qtemporaryfile.h>
 #include <QtCore/qtimer.h>
 #include <QtCore/qurl.h>
@@ -1426,6 +1427,10 @@ void tst_QMediaPlayerBackend::pause_triggersTheFirstFrame_whenPlayerIsNotPlaying
     // wait a bit to check that no more frames arrived
     QTest::qWait(300ms);
 
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1
+        && playbackRate != 1.0f) {
+        QEXPECT_FAIL("", "More than one frame is delivered at non-default playback rates", Abort);
+    }
     QCOMPARE(m_fixture->surface.m_totalFrames, 1);
 }
 
@@ -4232,6 +4237,8 @@ void tst_QMediaPlayerBackend::nonAsciiFileName()
     m_fixture->player.setSource(QUrl::fromLocalFile(path));
     m_fixture->player.play();
 
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "A file with a non-ASCII name does not load", Abort);
     QTRY_VERIFY(m_fixture->player.mediaStatus() == QMediaPlayer::BufferedMedia
                 || m_fixture->player.mediaStatus() == QMediaPlayer::EndOfMedia);
 

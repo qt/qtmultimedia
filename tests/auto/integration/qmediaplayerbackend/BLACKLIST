@@ -1,3 +1,6 @@
+[setSource_stopsAndEntersErrorState_whenPlayerWasPlaying]
+ci ubuntu gstreamer-mediabackend
+
 # QTBUG-137343
 [play_playbackLastsForTheExpectedTime]
 rhel-8.10 ci

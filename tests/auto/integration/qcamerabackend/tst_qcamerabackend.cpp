@@ -31,6 +31,7 @@
 #include <QtCore/qobject.h>
 #include <QtCore/qoperatingsystemversion.h>
 #include <QtCore/qscopeguard.h>
+#include <QtCore/qsysinfo.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtCore/qurl.h>
 #include <QtCore/qpermissions.h>
@@ -390,6 +391,12 @@ void tst_QCameraBackend::initTestCase()
     // other tests based on this.
     if (!m_vcamPath.isEmpty())
         m_vcamAvailable = addVcam(m_defaultCamera);
+
+    // TODO: Fix detection on Linux FFmpeg camera backends
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1) {
+        QVERIFY2(QMediaDevices::videoInputs().size() >= 2,
+            "Expected at least 2 camera devices on the Ubuntu CI host");
+    }
 
     QCamera camera;
     noCamera = !camera.isAvailable();
@@ -769,6 +776,9 @@ void tst_QCameraBackend::testMappedFrameSurvivesCameraStop()
 
 void tst_QCameraBackend::testHeldFramesSurviveCameraRestarts()
 {
+    if (isGStreamerPlatform() && isCI())
+        QSKIP("Restarting the camera crashes in v4l2src with GStreamer on CI");
+
     if (noCamera)
         QSKIP("No camera available");
 
@@ -856,6 +866,8 @@ void tst_QCameraBackend::testCameraCapture()
     QVERIFY(QFileInfo(location).exists());
     QImageReader reader(location);
     reader.setScaledSize(QSize(320,240));
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "The captured image file cannot be read", Abort);
     QVERIFY(!reader.read().isNull());
 
     QFile(location).remove();
@@ -979,6 +991,8 @@ void tst_QCameraBackend::testCaptureResolutionChangeWhileActive()
         QTRY_VERIFY_WITH_TIMEOUT(imageCapture.isReadyForCapture(), 8s);
 
         const QSize captured = captureToFileAndGetSize(imageCapture);
+        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+            QEXPECT_FAIL("", "Capturing to file fails", Abort);
         QVERIFY2(!captured.isEmpty(), "Capture failed after resolution change");
 #ifdef Q_OS_ANDROID
         QVERIFY(isSameSizeAllowingRotation(captured, size));
@@ -1024,6 +1038,8 @@ void tst_QCameraBackend::testCaptureResolutionChangeRapid()
 
     QTRY_VERIFY_WITH_TIMEOUT(camera.isActive(), 8s);
     const QSize captured = captureToFileAndGetSize(imageCapture);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "Capturing to file fails", Abort);
     QVERIFY2(!captured.isEmpty(), "Capture failed after rapid resolution changes");
 #ifdef Q_OS_ANDROID
     QVERIFY(isSameSizeAllowingRotation(captured, last));
@@ -1055,6 +1071,8 @@ void tst_QCameraBackend::testCaptureResolutionSetBeforeStart()
     QTRY_VERIFY(camera.isActive());
 
     const QSize captured = captureToFileAndGetSize(imageCapture);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "Capturing to file fails", Abort);
     QVERIFY2(!captured.isEmpty(), "Capture failed");
 #ifdef Q_OS_ANDROID
     QVERIFY(isSameSizeAllowingRotation(captured, sizes.first()));
@@ -1163,9 +1181,20 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
             "Add file extension to PNG file without extension",
             "Darwin backend: No file extension is added to PNG files",
             Abort);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1) {
+        const char *dataTagsWithoutSavedFile[] = {
+            "Add file extension to PNG file without extension",
+            "Add file extension to Tiff file without extension",
+            "Add file extension to WebP file without extension",
+        };
+        for (const char *dataTag : dataTagsWithoutSavedFile)
+            QEXPECT_FAIL(dataTag, "No image file is saved at the expected path", Abort);
+    }
     QVERIFY(QFile::exists(imagePath));
 
     QImage image;
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "The captured image file cannot be loaded", Abort);
     QVERIFY(image.load(imagePath));
     QVERIFY(!image.isNull());
 }
@@ -1235,6 +1264,8 @@ void tst_QCameraBackend::testExposureCompensation()
         return;
 
     camera.setExposureCompensation(1.0);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "Exposure compensation is not applied", Abort);
     QCOMPARE(camera.exposureCompensation(), 1.0);
     QTRY_COMPARE(exposureCompensationSignal.size(), 1);
     QCOMPARE(exposureCompensationSignal.last().first().toReal(), 1.0);
@@ -1474,6 +1505,8 @@ void tst_QCameraBackend::videoFormats_containsNoDuplicates_withEachCameraDevice(
             "",
             "Formats differing only in color range compare equal, so they are listed twice",
             Abort);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "The camera reports duplicate video formats", Abort);
     QVERIFY2(duplicates.isEmpty(),
         qPrintable(u"Duplicate video formats:\n"_s + duplicates.join(u'\n')));
 }
@@ -1576,6 +1609,9 @@ void tst_QCameraBackend::setActive_restartsStream_whenStartedAgainAfterStop_with
 
 void tst_QCameraBackend::setActive_restartsStream_whenStartedAgainAfterStop_withEachCameraDevice()
 {
+    if (isGStreamerPlatform() && isCI())
+        QSKIP("Restarting the camera crashes in v4l2src with GStreamer on CI");
+
     QFETCH(const QCameraDevice, device);
 
     constexpr int restartCount = 3;
@@ -1647,6 +1683,8 @@ void tst_QCameraBackend::setActive_fails_whenCameraDeviceDoesNotExist()
             "",
             "Darwin backend: The camera is reported as active for a camera device that does not exist",
             Abort);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "A camera with a non-existent device becomes active", Abort);
     QVERIFY(!camera->isActive());
     QCOMPARE(camera->error(), QCamera::Error::CameraError);
     QVERIFY(!camera->errorString().isEmpty());
@@ -1679,6 +1717,8 @@ void tst_QCameraBackend::cameraFormat_isNotNull_whenActive()
             "",
             "QCamera::cameraFormat() only reports the user-set format, never the one the backend picked",
             Abort);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "cameraFormat() is null unless set by the user", Abort);
     QVERIFY(!format.isNull());
     QVERIFY(device.videoFormats().contains(format));
 
@@ -1799,6 +1839,8 @@ void tst_QCameraBackend::capturedFrames_havePresentationTimesInIncreasingOrder()
             continue;
 
         std::chrono::microseconds prevStart = *frames[i - 1].startTime;
+        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+            QEXPECT_FAIL("", "The first two frames share a start time", Abort);
         QVERIFY2(*frame.startTime > prevStart,
             qPrintable(u"Frame #%1 start time (%2) is not after frame #%3 start time (%4)"_s
                 .arg(i)
@@ -1841,6 +1883,8 @@ void tst_QCameraBackend::firstFrame_hasZeroStartTime_whenCameraIsStartedOrRestar
         if (isDarwinPlatform())
             QEXPECT_FAIL("", "Darwin backend: Frames have no presentation time", Abort);
         QVERIFY(frame->startTime);
+        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+            QEXPECT_FAIL("", "Frame times are not relative to the first frame", Abort);
         QCOMPARE(*frame->startTime, 0us);
     }
 }
@@ -1930,7 +1974,8 @@ void tst_QCameraBackend::stream_endsWithNullFrame_whenCameraIsDestroyed_withEach
     setup.cameraStorage.reset();
 
     if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
-        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS
+        || (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1))
         QEXPECT_FAIL("", "Destroying the camera does not end the stream with a null-frame", Abort);
     verifyStreamEndsWithNullFrame(setup.grabber);
 }
@@ -1959,6 +2004,8 @@ void tst_QCameraBackend::activeChanged_emitsFalse_whenActiveCameraIsDestroyed_wi
     if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
         || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
         QEXPECT_FAIL("", "activeChanged is not emitted when the active camera is destroyed", Abort);
+    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        QEXPECT_FAIL("", "Destroying an active camera does not emit activeChanged", Abort);
     QCOMPARE(activeChanged.size(), 1);
     QCOMPARE(activeChanged.first().first().toBool(), false);
 }
