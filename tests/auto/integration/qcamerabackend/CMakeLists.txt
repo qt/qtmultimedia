@@ -16,6 +16,8 @@ qt_internal_multimedia_add_test(tst_qcamerabackend
         Qt::Gui
         Qt::MultimediaPrivate
         Qt::MultimediaTestLibPrivate
+    LABELS
+        gstreamer-ci-nightly
 )
 
 # The following are workarounds to make local testing work for iOS and macOS.

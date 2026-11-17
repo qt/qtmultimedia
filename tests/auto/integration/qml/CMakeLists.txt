@@ -25,6 +25,8 @@ qt_internal_multimedia_add_test(tst_multimedia_integration_qml
         Qt::Qml
         Qt::Quick
         Qt::QuickTest
+    LABELS
+        gstreamer-ci-nightly
 )
 
 if(TARGET quickmultimediaplugin)

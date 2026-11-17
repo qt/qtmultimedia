@@ -27,6 +27,8 @@ qt_internal_multimedia_add_test(tst_qaudiodecoderbackend
         testdata/test.flac
         testdata/test.ogg
         testdata/test.wav
+    LABELS
+        gstreamer-ci-nightly
 )
 
 qt_internal_multimedia_add_test(tst_qaudiodecoderbackend_drwav

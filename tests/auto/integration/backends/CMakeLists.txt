@@ -13,4 +13,6 @@ qt_internal_multimedia_add_test(tst_backends
         tst_backends.cpp
     LIBRARIES
         Qt::MultimediaPrivate
+    LABELS
+        gstreamer-ci-nightly
 )

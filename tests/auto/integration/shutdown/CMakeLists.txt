@@ -19,4 +19,7 @@ qt_internal_multimedia_add_test(tst_multimedia_shutdown
     TESTDATA
         testdata/test.mp4
         testdata/test.wav
+    # Known to crash on GStreamer: QTBUG-152349
+    # LABELS
+    #     gstreamer-ci-nightly
 )

@@ -16,6 +16,8 @@ qt_internal_multimedia_add_test(tst_qquickvideooutput
         Qt::MultimediaQuickPrivate
         Qt::Qml
         Qt::Quick
+    LABELS
+        gstreamer-ci-nightly
 )
 
 # Resources:

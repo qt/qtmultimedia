@@ -17,4 +17,6 @@ qt_internal_multimedia_add_test(tst_qsoundeffect_concurrent
         Qt::MultimediaTestLibPrivate
     TESTDATA "double-drop.wav"
     BUILTIN_TESTDATA
+    LABELS
+        gstreamer-ci-nightly
 )

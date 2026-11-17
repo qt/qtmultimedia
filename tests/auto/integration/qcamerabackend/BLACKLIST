@@ -1,5 +1,9 @@
-ci !android
-ci android !ffmpeg-mediabackend
+ci linux !android !harmonyos ffmpeg-mediabackend
+ci macos
+ci ios
+ci windows
+ci android android-mediabackend
+ci harmonyos
 
 [testCameraCaptureMetadata]
 android android-mediabackend
@@ -35,6 +39,7 @@ android ffmpeg-mediabackend
 # Stopping the camera does not end the stream with a null-frame
 [stream_endsWithNullFrame_whenStopped_withEachCameraDevice]
 android ffmpeg-mediabackend
+ci ubuntu gstreamer-mediabackend
 
 # Destroying the camera does not end the stream with a null-frame
 [stream_endsWithNullFrame_whenCameraIsDestroyed_withEachCameraDevice]
@@ -75,15 +80,21 @@ android ffmpeg-mediabackend
 
 # Darwin backend: Fails at different checks depending on the camera and run
 [recorder_encodesFrames_toValidMediaFile_withEachCameraDevice]
+ci ubuntu gstreamer-mediabackend
 macos darwin-mediabackend
 ios darwin-mediabackend
+[recorder_encodesFrames_withRequestedResolution_withEachCameraDevice]
+ci ubuntu gstreamer-mediabackend
 [recorder_recordingHasExpectedDuration_withEachCameraDevice]
+ci ubuntu gstreamer-mediabackend
 android ffmpeg-mediabackend
 # Android: The recording has only one or two frames
 [recorder_encodesAllCameraFrames_withEachCameraDevice]
+ci ubuntu gstreamer-mediabackend
 android ffmpeg-mediabackend
 # Android: The recording has no readable frames
 [recorder_autoStops_whenCameraIsDeactivated_withEachCameraDevice]
+ci ubuntu gstreamer-mediabackend
 android ffmpeg-mediabackend
 macos darwin-mediabackend
 ios darwin-mediabackend
@@ -93,3 +104,4 @@ ios darwin-mediabackend
 [recorder_doesNotAutoStop_whenCameraDeviceIsSwitched]
 android ffmpeg-mediabackend
 macos darwin-mediabackend
+ci ubuntu gstreamer-mediabackend

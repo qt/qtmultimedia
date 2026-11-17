@@ -19,4 +19,6 @@ qt_internal_multimedia_add_test(tst_qsoundeffect
         "test.wav"
         "test_corrupted.wav"
         "test_tone.wav"
+    LABELS
+        gstreamer-ci-nightly
 )
