@@ -349,6 +349,8 @@ void QWasmMediaRecorder::setUpFileSink()
         qWarning() << "target file is not writable";
         return;
     }
+
+    actualLocationChanged(QUrl::fromLocalFile(m_targetFileName));
 }
 
 QT_END_NAMESPACE
