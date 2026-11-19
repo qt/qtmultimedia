@@ -269,4 +269,13 @@ void QQuick3DAudioRoom::updateRotation()
     m_room->setRotation(sceneRotation());
 }
 
+/*!
+    \qmlsignal AudioRoom::wallsChanged()
+
+    This signal is emitted whenever any of the material properties change.
+
+    \sa backMaterial, ceilingMaterial, floorMaterial, frontMaterial,
+        leftMaterial, rightMaterial
+*/
+
 QT_END_NAMESPACE
