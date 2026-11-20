@@ -19,8 +19,9 @@
 #include <QtMultimedia/private/qhwvideobuffer_p.h>
 #include <QtMultimedia/private/qwindowsd3d11planesplitter_p.h>
 #include <QtMultimedia/private/qwindowsd3d11texturebridge_p.h>
-
-#include <QtGui/qtguiglobal.h>
+#if QT_CONFIG(opengl)
+#  include <QtMultimedia/private/qmultimedia_gl_support_p.h>
+#endif
 
 #include <QtCore/qobject.h>
 #include <QtCore/qsize.h>
@@ -62,6 +63,42 @@ struct WglDxDeviceHandleTraits
     static Type invalidValue() noexcept { return nullptr; }
 };
 using WglDxDeviceHandle = QUniqueHandle<WglDxDeviceHandleTraits, WglDxDeviceDeleter>;
+
+class WglDxObjectDeleter
+{
+public:
+    WglDxObjectDeleter() = default;
+    WglDxObjectDeleter(HANDLE device, BOOL(WINAPI *unregisterFn)(HANDLE, HANDLE))
+        : m_device(device), m_unregisterFn(unregisterFn)
+    {
+    }
+    void operator()(HANDLE object) const noexcept
+    {
+        Q_ASSERT(m_unregisterFn);
+        m_unregisterFn(m_device, object);
+    }
+
+private:
+    HANDLE m_device = nullptr;
+    BOOL(WINAPI *m_unregisterFn)(HANDLE, HANDLE) = nullptr;
+};
+
+using WglDxObjectHandle = QUniqueHandle<WglDxDeviceHandleTraits, WglDxObjectDeleter>;
+
+// A D3D11 texture that stays registered with WGL_NV_DX_interop2 as long as it is reused.
+struct WglDxInteropSlot
+{
+    ComPtr<ID3D11Texture2D> texture;
+    GlTextureHandle glTexture; // GL name that 'texture' is registered to
+    WglDxObjectHandle registration; // must be destroyed before 'glTexture'
+
+    void reset()
+    {
+        registration.reset();
+        glTexture.reset();
+        texture.Reset();
+    }
+};
 #endif
 
 class Q_MULTIMEDIA_EXPORT QWindowsD3D11RhiTextureImporter
@@ -135,13 +172,13 @@ private:
                                                        ID3D11DeviceContext *srcContext,
                                                        const ComPtr<ID3D11Texture2D> &texture,
                                                        const QSize &frameSize,
-                                                       ComPtr<ID3D11Texture2D> &interopTexSlot);
+                                                       WglDxInteropSlot &interopSlot);
     void releaseGLInterop();
 
-    // OpenGL interop (WGL_NV_DX_interop2)
+    // OpenGL interop (WGL_NV_DX_interop2). Order matters
     WglDxDeviceHandle m_glInteropDevice;
-    ComPtr<ID3D11Texture2D> m_glInteropTex; // cached non-shared texture; single-plane import
-    ComPtr<ID3D11Texture2D> m_glInteropTex2; // cached non-shared texture; second plane when split
+    WglDxInteropSlot m_glInteropSlot; // single-plane import, or first plane when split
+    WglDxInteropSlot m_glInteropSlot2; // second plane when split
     std::unique_ptr<QObject> m_glCleanupContext; // context object for the cleanup connection
 #endif
 };

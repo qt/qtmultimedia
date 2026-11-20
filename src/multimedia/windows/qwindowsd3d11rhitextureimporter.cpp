@@ -245,6 +245,59 @@ GlTextureHandle copyToOwnedGlTexture(QOpenGLContext *glCtx, GLuint source, DXGI_
     return result;
 }
 
+[[nodiscard]] bool isInteropSlotReusable(const WglDxInteropSlot &slot, DXGI_FORMAT format,
+                                         UINT width, UINT height)
+{
+    if (!slot.registration)
+        return false;
+    CD3D11_TEXTURE2D_DESC desc;
+    slot.texture->GetDesc(&desc);
+    return desc.Format == format && desc.Width == width && desc.Height == height;
+}
+
+[[nodiscard]] bool prepareInteropSlot(WglDxInteropSlot &slot, ID3D11Device *srcDevice,
+                                      const D3D11_TEXTURE2D_DESC &desc,
+                                      const WglDxDeviceHandle &interopDevice, QOpenGLContext *glCtx,
+                                      const WglDxInterop &wgl)
+{
+    if (isInteropSlotReusable(slot, desc.Format, desc.Width, desc.Height))
+        return true;
+
+    slot.reset();
+    auto failureCleanup = qScopeGuard([&] {
+        slot.reset();
+    });
+
+    if (FAILED(srcDevice->CreateTexture2D(&desc, nullptr, slot.texture.ReleaseAndGetAddressOf())))
+        return false;
+
+    GLuint texId = 0;
+    glCtx->functions()->glGenTextures(1, &texId);
+    if (!texId)
+        return false;
+
+    slot.glTexture = GlTextureHandle{
+        texId,
+        GlTextureDeleter{ glCtx },
+    };
+
+    HANDLE registration =
+            wgl.wglDXRegisterObjectNV(interopDevice.get(), slot.texture.Get(), slot.glTexture.get(),
+                                      GL_TEXTURE_2D, WGL_ACCESS_READ_ONLY_NV);
+    if (!registration) {
+        qCWarning(lcD3D11RhiTextureImporter) << "wglDXRegisterObjectNV failed";
+        return false;
+    }
+
+    failureCleanup.dismiss();
+
+    slot.registration = WglDxObjectHandle{
+        registration,
+        WglDxObjectDeleter{ interopDevice.get(), wgl.wglDXUnregisterObjectNV },
+    };
+    return true;
+}
+
 class OpenGLTextureHandles : public QVideoFrameTexturesHandles
 {
 public:
@@ -395,7 +448,7 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTexture(
                                   m_bridge, m_d3d12OutputPool);
 #if QT_CONFIG(opengl)
     case QRhi::OpenGLES2:
-        return importTextureOpenGL(rhi, srcDevice, srcContext, texture, frameSize, m_glInteropTex);
+        return importTextureOpenGL(rhi, srcDevice, srcContext, texture, frameSize, m_glInteropSlot);
 #endif
     default:
         return nullptr;
@@ -431,10 +484,6 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importSplitPlane
 
     QWindowsD3D11TextureBridge *bridges[] = { &m_bridge, &m_bridge2 };
     D3D12OutputTexturePool *outputPools[] = { &m_d3d12OutputPool, &m_d3d12OutputPool2 };
-#if QT_CONFIG(opengl)
-    ComPtr<ID3D11Texture2D> *glInteropSlots[] = { &m_glInteropTex, &m_glInteropTex2 };
-#endif
-
     QVarLengthArray<QVideoFrameTexturesHandlesUPtr, 2> planeHandles;
     for (size_t i = 0; i < planes->size(); ++i) {
         QVideoFrameTexturesHandlesUPtr handles;
@@ -444,6 +493,7 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importSplitPlane
         }
 #if QT_CONFIG(opengl)
         else {
+            WglDxInteropSlot *glInteropSlots[] = { &m_glInteropSlot, &m_glInteropSlot2 };
             handles = importTextureOpenGL(rhi, srcDevice, srcContext, (*planes)[i].texture,
                                           (*planes)[i].size, *glInteropSlots[i]);
         }
@@ -598,7 +648,7 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTextureD3D
 QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTextureOpenGL(
         QRhi &rhi, ID3D11Device *srcDevice, ID3D11DeviceContext *srcContext,
         const ComPtr<ID3D11Texture2D> &texture, const QSize &frameSize,
-        ComPtr<ID3D11Texture2D> &interopTexSlot)
+        WglDxInteropSlot &interopSlot)
 {
     Q_ASSERT(rhi.backend() == QRhi::OpenGLES2);
     Q_ASSERT(srcDevice);
@@ -616,38 +666,6 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTextureOpe
     if (!wgl.valid()) {
         qCWarning(lcD3D11RhiTextureImporter) << "WGL_NV_DX_interop2 functions not available";
         return nullptr;
-    }
-
-    // Reuse or create a non-shared texture matching the frame size for WGL interop (keyed-mutex
-    // textures are incompatible with wglDXRegisterObjectNV, and the source texture may be
-    // larger than the frame, e.g. due to a decoder's surface alignment requirements).
-    const UINT width = static_cast<UINT>(frameSize.width());
-    const UINT height = static_cast<UINT>(frameSize.height());
-    {
-        bool needRecreate = !interopTexSlot;
-        if (interopTexSlot) {
-            CD3D11_TEXTURE2D_DESC cachedDesc;
-            interopTexSlot->GetDesc(&cachedDesc);
-            if (cachedDesc.Width != width || cachedDesc.Height != height)
-                needRecreate = true;
-        }
-        if (needRecreate) {
-            CD3D11_TEXTURE2D_DESC desc;
-            texture->GetDesc(&desc);
-            desc.Width = width;
-            desc.Height = height;
-            desc.ArraySize = 1;
-            desc.MiscFlags = 0;
-            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            if (FAILED(srcDevice->CreateTexture2D(&desc, nullptr,
-                                                  interopTexSlot.ReleaseAndGetAddressOf())))
-                return nullptr;
-        }
-
-        const D3D11_BOX crop{ 0, 0, 0, width, height, 1 };
-        srcContext->CopySubresourceRegion(interopTexSlot.Get(), 0, 0, 0, 0, texture.Get(), 0,
-                                          &crop);
-        srcContext->Flush();
     }
 
     if (!m_glInteropDevice) {
@@ -672,40 +690,40 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTextureOpe
         });
     }
 
-    GLuint texId = 0;
-    QOpenGLFunctions *f = glCtx->functions();
-    f->glGenTextures(1, &texId);
-    if (!texId)
+    // Reuse or create a non-shared texture matching the frame size for WGL interop (keyed-mutex
+    // textures are incompatible with wglDXRegisterObjectNV, and the source texture may be
+    // larger than the frame, e.g. due to a decoder's surface alignment requirements).
+    const UINT width = static_cast<UINT>(frameSize.width());
+    const UINT height = static_cast<UINT>(frameSize.height());
+    CD3D11_TEXTURE2D_DESC srcDesc;
+    texture->GetDesc(&srcDesc);
+    CD3D11_TEXTURE2D_DESC desc = srcDesc;
+    desc.Width = width;
+    desc.Height = height;
+    desc.ArraySize = 1;
+    desc.MiscFlags = 0;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (!prepareInteropSlot(interopSlot, srcDevice, desc, m_glInteropDevice, glCtx, wgl))
         return nullptr;
-    GlTextureHandle interopGlTex{
-        texId,
-        GlTextureDeleter{ glCtx },
-    };
 
-    HANDLE interopObj =
-            wgl.wglDXRegisterObjectNV(m_glInteropDevice.get(), interopTexSlot.Get(),
-                                      interopGlTex.get(), GL_TEXTURE_2D, WGL_ACCESS_READ_ONLY_NV);
-    if (!interopObj) {
-        qCWarning(lcD3D11RhiTextureImporter) << "wglDXRegisterObjectNV failed";
-        return nullptr;
-    }
-    auto unregisterInteropObj = qScopeGuard([&] {
-        wgl.wglDXUnregisterObjectNV(m_glInteropDevice.get(), interopObj);
-    });
+    // D3D11 may write to a registered texture while GL doesn't hold the lock.
+    const D3D11_BOX crop{ 0, 0, 0, width, height, 1 };
+    srcContext->CopySubresourceRegion(interopSlot.texture.Get(), 0, 0, 0, 0, texture.Get(), 0,
+                                      &crop);
+    srcContext->Flush();
 
+    HANDLE interopObj = interopSlot.registration.get();
     if (!wgl.wglDXLockObjectsNV(m_glInteropDevice.get(), 1, &interopObj)) {
         qCWarning(lcD3D11RhiTextureImporter) << "wglDXLockObjectsNV failed";
         return nullptr;
     }
 
-    // GL may only access a registered object while it is locked, and unregistering it detaches
-    // 'interopGlTex' from the D3D11 texture. So copy it into a texture that GL owns while it is
-    // locked. The copy stays valid after unregistering, and isn't affected when 'interopTexSlot'
-    // is reused for the next frame. Locking also synchronizes the D3D11 copy above with GL.
-    CD3D11_TEXTURE2D_DESC interopDesc;
-    interopTexSlot->GetDesc(&interopDesc);
-    GlTextureHandle ownedGlTex = copyToOwnedGlTexture(glCtx, interopGlTex.get(), interopDesc.Format,
-                                                      GLsizei(width), GLsizei(height));
+    // GL may only access a registered object while it is locked, so copy it into a texture that
+    // GL owns while it is locked. The copy isn't affected when the slot is written to for the next
+    // frame. Locking also synchronizes the D3D11 copy above with GL.
+    GlTextureHandle ownedGlTex =
+            copyToOwnedGlTexture(glCtx, interopSlot.glTexture.get(), srcDesc.Format,
+                                 GLsizei(width), GLsizei(height));
     wgl.wglDXUnlockObjectsNV(m_glInteropDevice.get(), 1, &interopObj);
 
     if (!ownedGlTex)
@@ -716,9 +734,9 @@ QVideoFrameTexturesHandlesUPtr QWindowsD3D11RhiTextureImporter::importTextureOpe
 
 void QWindowsD3D11RhiTextureImporter::releaseGLInterop()
 {
+    m_glInteropSlot.reset();
+    m_glInteropSlot2.reset();
     m_glInteropDevice.reset();
-    m_glInteropTex.Reset();
-    m_glInteropTex2.Reset();
 }
 
 #endif // QT_CONFIG(opengl)
