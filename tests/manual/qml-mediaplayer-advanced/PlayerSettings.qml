@@ -20,6 +20,9 @@ ColumnLayout {
     required property MediaDevicesHelper mediaDevices
     required property RecentSources recentSources
 
+    readonly property bool locked: QmlMediaPlayerAdvancedHelper.playbackLocked
+    readonly property bool audioLocked: locked || QmlMediaPlayerAdvancedHelper.noAudio
+
     function playbackStateToString(state) {
         switch (state) {
         case MediaPlayer.PlaybackState.StoppedState: return "Stopped"
@@ -118,6 +121,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        enabled: !root.locked
         TextField {
             id: sourceField
             Layout.fillWidth: true
@@ -143,7 +147,7 @@ ColumnLayout {
         }
         ComboBox {
             Layout.fillWidth: true
-            enabled: root.recentSources.sources.length > 0
+            enabled: root.recentSources.sources.length > 0 && !root.locked
             textRole: "text"
             valueRole: "value"
             model: root.recentSources.sources.map((source) => {
@@ -167,6 +171,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        enabled: !root.locked
         Label {
             text: "Online:"
         }
@@ -197,6 +202,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        enabled: !root.locked
         Button {
             text: "Open file…"
             onClicked: () => {
@@ -300,6 +306,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        enabled: !root.locked
         Button {
             text: "Play"
             onClicked: () => {
@@ -329,6 +336,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        enabled: !root.locked
         Label {
             text: "Loops:"
         }
@@ -355,6 +363,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        enabled: !root.locked
         Label {
             text: "Rate:"
         }
@@ -373,6 +382,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        enabled: !root.locked
         Repeater {
             model: [0.0, 0.5, 1.0, 1.5, 2.0]
             delegate: Button {
@@ -392,6 +402,7 @@ ColumnLayout {
             + ")"
         enabled: root.mediaPlayer.pitchCompensationAvailability
             === MediaPlayer.PitchCompensationAvailability.Available
+            && !root.locked
         checked: root.mediaPlayer.pitchCompensation
         onToggled: () => {
             root.mediaPlayer.pitchCompensation = checked
@@ -405,7 +416,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        enabled: root.mediaPlayer.seekable
+        enabled: root.mediaPlayer.seekable && !root.locked
         Repeater {
             model: [
                 { text: "−10 s", ms: -10000 },
@@ -424,7 +435,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        enabled: root.mediaPlayer.seekable
+        enabled: root.mediaPlayer.seekable && !root.locked
         Label {
             text: "Position (ms):"
         }
@@ -464,7 +475,7 @@ ColumnLayout {
         }
         ComboBox {
             Layout.fillWidth: true
-            enabled: root.mediaPlayer.audioTracks.length > 0
+            enabled: root.mediaPlayer.audioTracks.length > 0 && !root.audioLocked
             textRole: "text"
             valueRole: "value"
             model: root.buildTrackModel(root.mediaPlayer.audioTracks)
@@ -479,7 +490,7 @@ ColumnLayout {
         }
         ComboBox {
             Layout.fillWidth: true
-            enabled: root.mediaPlayer.videoTracks.length > 0
+            enabled: root.mediaPlayer.videoTracks.length > 0 && !root.locked
             textRole: "text"
             valueRole: "value"
             model: root.buildTrackModel(root.mediaPlayer.videoTracks)
@@ -494,7 +505,7 @@ ColumnLayout {
         }
         ComboBox {
             Layout.fillWidth: true
-            enabled: root.mediaPlayer.subtitleTracks.length > 0
+            enabled: root.mediaPlayer.subtitleTracks.length > 0 && !root.locked
             textRole: "text"
             valueRole: "value"
             model: root.buildTrackModel(root.mediaPlayer.subtitleTracks)
@@ -512,6 +523,7 @@ ColumnLayout {
     }
 
     CheckBox {
+        enabled: !root.audioLocked
         text: "AudioOutput attached"
         checked: root.mediaPlayer.audioOutput !== null
         onToggled: () => {
@@ -520,6 +532,7 @@ ColumnLayout {
     }
 
     CheckBox {
+        enabled: !root.locked
         text: "VideoOutput attached"
         checked: root.mediaPlayer.videoOutput !== null
         onToggled: () => {
