@@ -63,14 +63,18 @@ ApplicationWindow {
             if (QmlMediaPlayerAdvancedHelper.startupLoops !== 0)
                 loops = QmlMediaPlayerAdvancedHelper.startupLoops
             if (QmlMediaPlayerAdvancedHelper.startupSource.toString() !== "") {
+                // Seeking only works once the media is loaded. Set before the source, since
+                // loading may finish while the source is being set.
+                pendingStartupSeek = QmlMediaPlayerAdvancedHelper.startupPositionMs > 0
                 source = QmlMediaPlayerAdvancedHelper.startupSource
-                play()
+                if (!pendingStartupSeek)
+                    play()
             } else {
                 source = lastSourceSettings.lastSource
             }
         }
         videoOutput: mainVideoOutput
-        audioOutput: mainAudioOutput
+        audioOutput: QmlMediaPlayerAdvancedHelper.noAudio ? null : mainAudioOutput
 
 
         function mediaStatusToString(input) {
@@ -112,16 +116,40 @@ ApplicationWindow {
                 Qt.exit(1)
         }
 
+        property bool pendingStartupSeek: false
+
         onMediaStatusChanged: {
             console.log("onMediaStatusChanged: " + mediaStatusToString(mediaStatus));
+            if (pendingStartupSeek && mediaStatus === MediaPlayer.LoadedMedia) {
+                pendingStartupSeek = false
+                const startPosition = QmlMediaPlayerAdvancedHelper.startupPositionMs
+                if (!seekable || startPosition >= duration) {
+                    console.error(
+                        "Cannot start at " + startPosition + " ms: the source is "
+                        + (seekable ? duration + " ms long" : "not seekable"))
+                    Qt.exit(1)
+                    return
+                }
+                position = startPosition
+                play()
+            }
             if (mediaStatus === MediaPlayer.EndOfMedia && QmlMediaPlayerAdvancedHelper.exitOnEnd)
                 Qt.exit(0)
+        }
+
+        onPlaybackStateChanged: {
+            if (playbackState === MediaPlayer.PlayingState && !hasVideo)
+                QmlMediaPlayerAdvancedHelper.notifyPlayingWithoutVideo()
         }
 
         onPlaybackRateChanged: console.log("onPlaybackRateChanged: " + playbackRate)
 
         onTracksChanged: {
             console.log("onTracksChanged")
+            // Detaching the audio output alone does not stop the backend from decoding audio.
+            // Set here, since a track chosen before the media is loaded is not applied.
+            if (QmlMediaPlayerAdvancedHelper.noAudio)
+                activeAudioTrack = -1
         }
     }
 
@@ -133,11 +161,14 @@ ApplicationWindow {
                 "Signaled AudioOutput.onDeviceChanged: " + (device ? device.description : "null"))
         }
     }
+
     VideoOutput {
         id: mainVideoOutput
         anchors.fill: parent
         fillMode: VideoOutput.PreserveAspectFit
         visible: true
+
+        Component.onCompleted: QmlMediaPlayerAdvancedHelper.trackVideoSink(videoSink)
     }
 
     Pane {
@@ -213,6 +244,7 @@ ApplicationWindow {
             anchors.fill: parent
 
             Button {
+                enabled: !QmlMediaPlayerAdvancedHelper.playbackLocked
                 text: mainMediaPlayer.playing ? "Pause" : "Play"
                 onClicked: () => {
                     if (mainMediaPlayer.playing)
@@ -222,6 +254,7 @@ ApplicationWindow {
                 }
             }
             Button {
+                enabled: !QmlMediaPlayerAdvancedHelper.playbackLocked
                 text: "Stop"
                 onClicked: () => {
                     mainMediaPlayer.stop()
@@ -232,7 +265,7 @@ ApplicationWindow {
             }
             Slider {
                 Layout.fillWidth: true
-                enabled: mainMediaPlayer.seekable
+                enabled: mainMediaPlayer.seekable && !QmlMediaPlayerAdvancedHelper.playbackLocked
                 value: mainMediaPlayer.position
                 from: 0
                 to: mainMediaPlayer.duration

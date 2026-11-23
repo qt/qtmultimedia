@@ -3,12 +3,20 @@
 
 #include "qmlmediaplayeradvancedhelper.h"
 
+#include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
+#include <QtCore/qelapsedtimer.h>
 #include <QtCore/qfile.h>
 #include <QtCore/qjsonarray.h>
 #include <QtCore/qjsondocument.h>
+#include <QtCore/qjsonobject.h>
+#include <QtCore/qmutex.h>
+#include <QtCore/qsavefile.h>
 #include <QtCore/qsettings.h>
+#include <QtCore/qthread.h>
+#include <QtCore/qtimer.h>
 
+#include <QtMultimedia/qvideoframe.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
 #include <QtQuick/qquickwindow.h>
@@ -16,6 +24,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <limits>
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -23,6 +34,90 @@ namespace {
 
 const QString mediaBackendKey = u"preferredMediaBackend"_s;
 const QString graphicsApiKey = u"preferredGraphicsApi"_s;
+// Initialized before main(), so that times are measured from process start.
+const QElapsedTimer sinceProcessStart = []() {
+    QElapsedTimer timer;
+    timer.start();
+    return timer;
+}();
+
+// Frames arrive on a backend thread, while the statistics are printed from the main thread.
+struct VideoFrameStats
+{
+    QMutex mutex;
+    std::optional<std::chrono::nanoseconds> firstFrameTime;
+    std::chrono::nanoseconds lastFrameTime{};
+    qint64 frames = 0;
+    qint64 skippedFrames = 0;
+    qint64 discontinuities = 0;
+    std::chrono::microseconds mediaTime{};
+    std::optional<std::chrono::microseconds> frameInterval;
+    std::optional<std::chrono::microseconds> previousStartTime;
+    QVideoFrameFormat firstFormat;
+};
+
+[[nodiscard]] VideoFrameStats &videoFrameStats()
+{
+    static VideoFrameStats stats;
+    return stats;
+}
+
+[[nodiscard]] std::optional<std::chrono::microseconds> frameTime(qint64 microseconds)
+{
+    if (microseconds < 0)
+        return std::nullopt;
+    return std::chrono::microseconds(microseconds);
+}
+
+void addVideoFrame(const QVideoFrame &frame)
+{
+    using namespace std::chrono;
+    using namespace std::chrono_literals;
+
+    if (!frame.isValid())
+        return;
+
+    QmlMediaPlayerAdvancedHelper::startDurationCountdown();
+
+    VideoFrameStats &stats = videoFrameStats();
+    QMutexLocker locker(&stats.mutex);
+    nanoseconds now = sinceProcessStart.durationElapsed();
+    if (!stats.firstFrameTime) {
+        stats.firstFrameTime = now;
+        stats.firstFormat = frame.surfaceFormat();
+    }
+    stats.lastFrameTime = now;
+    ++stats.frames;
+
+    std::optional<microseconds> startTime = frameTime(frame.startTime());
+    std::optional<microseconds> endTime = frameTime(frame.endTime());
+    qreal frameRate = frame.surfaceFormat().streamFrameRate();
+    bool hasFrameDuration = startTime && endTime && *endTime > *startTime;
+    if (hasFrameDuration)
+        stats.frameInterval = *endTime - *startTime;
+    else if (frameRate > 0)
+        stats.frameInterval = round<microseconds>(duration<double>(1.0 / frameRate));
+
+    if (stats.previousStartTime && startTime) {
+        microseconds delta = *startTime - *stats.previousStartTime;
+        if (delta <= 0us || delta > 1s) {
+            ++stats.discontinuities;
+        } else {
+            stats.mediaTime += delta;
+            if (!hasFrameDuration && frameRate <= 0
+                && (!stats.frameInterval || delta < *stats.frameInterval)) {
+                stats.frameInterval = delta;
+            }
+            if (stats.frameInterval && *stats.frameInterval > 0us) {
+                double intervals =
+                    duration<double>(delta) / duration<double>(*stats.frameInterval);
+                stats.skippedFrames += std::max<qint64>(0, qRound64(intervals) - 1);
+            }
+        }
+    }
+    stats.previousStartTime = startTime;
+}
+
 const QString onlineSamplesPath =
     u":/qt/qml/QmlMediaPlayerAdvanced/qml-mediaplayer-advanced-onlinesamples.json"_s;
 
@@ -84,9 +179,14 @@ constexpr std::array graphicsApis = {
 bool QmlMediaPlayerAdvancedHelper::s_mediaBackendOverriddenByEnvironment = false;
 bool QmlMediaPlayerAdvancedHelper::s_graphicsApiOverriddenByEnvironment = false;
 QUrl QmlMediaPlayerAdvancedHelper::s_startupSource;
-int QmlMediaPlayerAdvancedHelper::s_startupLoops = 0;
+std::optional<int> QmlMediaPlayerAdvancedHelper::s_startupLoops;
+std::optional<std::chrono::milliseconds> QmlMediaPlayerAdvancedHelper::s_startupPosition;
+std::optional<std::chrono::milliseconds> QmlMediaPlayerAdvancedHelper::s_startupDuration;
+std::atomic_bool QmlMediaPlayerAdvancedHelper::s_durationCountdownStarted = false;
 bool QmlMediaPlayerAdvancedHelper::s_exitOnEnd = false;
 bool QmlMediaPlayerAdvancedHelper::s_noGui = false;
+bool QmlMediaPlayerAdvancedHelper::s_noAudio = false;
+bool QmlMediaPlayerAdvancedHelper::s_playbackLocked = false;
 QString QmlMediaPlayerAdvancedHelper::s_requestedMediaBackend;
 QString QmlMediaPlayerAdvancedHelper::s_requestedGraphicsApi;
 
@@ -237,12 +337,61 @@ void QmlMediaPlayerAdvancedHelper::setStartupSource(const QUrl &source)
 
 int QmlMediaPlayerAdvancedHelper::startupLoops() const
 {
-    return s_startupLoops;
+    return s_startupLoops.value_or(0);
 }
 
 void QmlMediaPlayerAdvancedHelper::setStartupLoops(int loops)
 {
     s_startupLoops = loops;
+}
+
+qint64 QmlMediaPlayerAdvancedHelper::startupPositionMs() const
+{
+    return s_startupPosition.value_or(std::chrono::milliseconds::zero()).count();
+}
+
+void QmlMediaPlayerAdvancedHelper::setStartupPosition(std::chrono::milliseconds position)
+{
+    Q_ASSERT(position >= std::chrono::milliseconds::zero());
+    s_startupPosition = position;
+}
+
+void QmlMediaPlayerAdvancedHelper::setStartupDuration(std::chrono::milliseconds duration)
+{
+    Q_ASSERT(duration > std::chrono::milliseconds::zero());
+    Q_ASSERT(duration <= std::chrono::milliseconds(std::numeric_limits<int>::max()));
+    // Read without locking by startDurationCountdown(), which may run on a backend thread.
+    Q_ASSERT(QThread::isMainThread());
+    Q_ASSERT(!s_durationCountdownStarted);
+    s_startupDuration = duration;
+}
+
+void QmlMediaPlayerAdvancedHelper::startDurationCountdown()
+{
+    if (!s_startupDuration || s_durationCountdownStarted.exchange(true))
+        return;
+
+    std::chrono::milliseconds duration = *s_startupDuration;
+    QMetaObject::invokeMethod(
+        qApp,
+        [duration]() {
+            Q_ASSERT(QThread::isMainThread());
+            qInfo().noquote() << "Playing for" << duration.count() << "ms from now";
+            QTimer::singleShot(
+                duration,
+                Qt::TimerType::PreciseTimer,
+                qApp,
+                []() {
+                    QCoreApplication::exit(0);
+                });
+        },
+        Qt::QueuedConnection);
+}
+
+void QmlMediaPlayerAdvancedHelper::notifyPlayingWithoutVideo()
+{
+    Q_ASSERT(QThread::isMainThread());
+    startDurationCountdown();
 }
 
 bool QmlMediaPlayerAdvancedHelper::exitOnEnd() const
@@ -263,6 +412,79 @@ bool QmlMediaPlayerAdvancedHelper::noGui() const
 void QmlMediaPlayerAdvancedHelper::setNoGui(bool noGui)
 {
     s_noGui = noGui;
+}
+
+bool QmlMediaPlayerAdvancedHelper::noAudio() const
+{
+    return s_noAudio;
+}
+
+void QmlMediaPlayerAdvancedHelper::setNoAudio(bool noAudio)
+{
+    s_noAudio = noAudio;
+}
+
+bool QmlMediaPlayerAdvancedHelper::playbackLocked() const
+{
+    return s_playbackLocked;
+}
+
+void QmlMediaPlayerAdvancedHelper::setPlaybackLocked(bool locked)
+{
+    s_playbackLocked = locked;
+}
+
+void QmlMediaPlayerAdvancedHelper::trackVideoSink(QVideoSink *sink)
+{
+    Q_ASSERT(sink);
+    // Direct, so that no frame is kept alive in the event queue.
+    connect(sink, &QVideoSink::videoFrameChanged, sink, &addVideoFrame, Qt::DirectConnection);
+}
+
+void QmlMediaPlayerAdvancedHelper::writeStats(const QString &filePath)
+{
+    using namespace std::chrono;
+    using namespace std::chrono_literals;
+    using FractionalMilliseconds = duration<double, std::milli>;
+
+    Q_ASSERT(QThread::isMainThread());
+    VideoFrameStats &stats = videoFrameStats();
+    QMutexLocker locker(&stats.mutex);
+
+    nanoseconds span = stats.firstFrameTime ? stats.lastFrameTime - *stats.firstFrameTime : 0ns;
+
+    QJsonObject json;
+    json[u"framesReceived"_s] = stats.frames;
+    json[u"framesSkipped"_s] = stats.skippedFrames;
+    json[u"discontinuities"_s] = stats.discontinuities;
+    // Rep of std::chrono::milliseconds may be long, which is ambiguous for QJsonValue.
+    qint64 firstFrameMs =
+        stats.firstFrameTime ? duration_cast<milliseconds>(*stats.firstFrameTime).count() : -1;
+    qint64 firstToLastFrameMs =
+        stats.firstFrameTime ? duration_cast<milliseconds>(span).count() : -1;
+    json[u"firstFrameMs"_s] = firstFrameMs;
+    json[u"firstToLastFrameMs"_s] = firstToLastFrameMs;
+    json[u"averageFps"_s] =
+        span > 0ns ? (stats.frames - 1) / duration<double>(span).count() : 0.0;
+    json[u"mediaTimeMs"_s] = FractionalMilliseconds(stats.mediaTime).count();
+    json[u"frameIntervalMs"_s] =
+        stats.frameInterval ? FractionalMilliseconds(*stats.frameInterval).count() : -1.0;
+    if (stats.frames > 0) {
+        json[u"pixelFormat"_s] =
+            QVideoFrameFormat::pixelFormatToString(stats.firstFormat.pixelFormat());
+        json[u"frameWidth"_s] = stats.firstFormat.frameWidth();
+        json[u"frameHeight"_s] = stats.firstFormat.frameHeight();
+    }
+
+    locker.unlock();
+
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(QJsonDocument(json).toJson(QJsonDocument::JsonFormat::Indented)) < 0
+        || !file.commit()) {
+        qCritical().noquote() << "Failed to write stats to" << filePath << ":"
+                              << file.errorString();
+    }
 }
 
 QVariantList QmlMediaPlayerAdvancedHelper::onlineSamples() const
