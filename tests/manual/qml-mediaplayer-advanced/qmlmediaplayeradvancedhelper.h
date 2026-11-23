@@ -9,7 +9,12 @@
 #include <QtCore/qstringlist.h>
 #include <QtCore/qurl.h>
 #include <QtCore/qvariant.h>
+#include <QtMultimedia/qvideosink.h>
 #include <QtQml/qqmlregistration.h>
+
+#include <atomic>
+#include <chrono>
+#include <optional>
 
 // Helpers for this test that need C++, such as private APIs.
 class QmlMediaPlayerAdvancedHelper : public QObject
@@ -38,15 +43,14 @@ class QmlMediaPlayerAdvancedHelper : public QObject
 
     Q_PROPERTY(QVariantList onlineSamples READ onlineSamples CONSTANT)
 
-    // The source given on the command line, which is played right away. Empty if none.
     Q_PROPERTY(QUrl startupSource READ startupSource CONSTANT)
-    // Number of times to play the source given on the command line, or -1 for infinite.
-    // 0 if --loops was not given.
+    // -1 for infinite.
     Q_PROPERTY(int startupLoops READ startupLoops CONSTANT)
-    // True if the app should exit when playback reaches the end of the media.
+    Q_PROPERTY(qint64 startupPositionMs READ startupPositionMs CONSTANT)
     Q_PROPERTY(bool exitOnEnd READ exitOnEnd CONSTANT)
-    // True if the controls should be hidden, leaving only the video.
     Q_PROPERTY(bool noGui READ noGui CONSTANT)
+    Q_PROPERTY(bool noAudio READ noAudio CONSTANT)
+    Q_PROPERTY(bool playbackLocked READ playbackLocked CONSTANT)
 
 public:
     [[nodiscard]] QString mediaBackendName() const;
@@ -62,7 +66,7 @@ public:
     // Saves the graphics API for the next launch. An empty string clears the preference.
     Q_INVOKABLE void setPreferredGraphicsApi(const QString &api);
     // Takes a GraphicsInfo.api value.
-    Q_INVOKABLE QString graphicsApiName(int api) const;
+    [[nodiscard]] Q_INVOKABLE QString graphicsApiName(int api) const;
 
     [[nodiscard]] QVariantList onlineSamples() const;
 
@@ -73,11 +77,30 @@ public:
     [[nodiscard]] int startupLoops() const;
     static void setStartupLoops(int loops);
 
+    [[nodiscard]] qint64 startupPositionMs() const;
+    static void setStartupPosition(std::chrono::milliseconds position);
+
+    static void setStartupDuration(std::chrono::milliseconds duration);
+    // Starts the countdown of --duration, if given. Can be called from any thread, and only
+    // the first call has an effect.
+    static void startDurationCountdown();
+    // The countdown otherwise starts on the first video frame.
+    Q_INVOKABLE void notifyPlayingWithoutVideo();
+
     [[nodiscard]] bool exitOnEnd() const;
     static void setExitOnEnd(bool exitOnEnd);
 
     [[nodiscard]] bool noGui() const;
     static void setNoGui(bool noGui);
+
+    [[nodiscard]] bool noAudio() const;
+    static void setNoAudio(bool noAudio);
+
+    [[nodiscard]] bool playbackLocked() const;
+    static void setPlaybackLocked(bool locked);
+
+    Q_INVOKABLE void trackVideoSink(QVideoSink *sink);
+    static void writeStats(const QString &filePath);
 
     // Command-line requests for this run only, which are not saved. They take precedence
     // over the saved preferences and the environment, and the app is expected to exit if
@@ -109,9 +132,14 @@ private:
     static bool s_mediaBackendOverriddenByEnvironment;
     static bool s_graphicsApiOverriddenByEnvironment;
     static QUrl s_startupSource;
-    static int s_startupLoops;
+    static std::optional<int> s_startupLoops;
+    static std::optional<std::chrono::milliseconds> s_startupPosition;
+    static std::optional<std::chrono::milliseconds> s_startupDuration;
+    static std::atomic_bool s_durationCountdownStarted;
     static bool s_exitOnEnd;
     static bool s_noGui;
+    static bool s_noAudio;
+    static bool s_playbackLocked;
     static QString s_requestedMediaBackend;
     static QString s_requestedGraphicsApi;
 };

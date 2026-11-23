@@ -5,8 +5,11 @@
 
 #include <QtCore/qcommandlineparser.h>
 #include <QtCore/qdir.h>
+#include <QtCore/qfileinfo.h>
 #include <QtCore/qlibraryinfo.h>
+#include <QtCore/qrect.h>
 #include <QtCore/qsettings.h>
+#include <QtCore/qtemporarydir.h>
 
 #include <QtGui/qguiapplication.h>
 
@@ -17,19 +20,29 @@
 #include <QtQuick/qquickwindow.h>
 #include <QtQuick/qsgrendererinterface.h>
 
+#include <algorithm>
+#include <chrono>
+#include <limits>
 #include <optional>
 
 struct CLIArgs
 {
     std::optional<QUrl> source;
     std::optional<int> loops; // -1 for infinite
+    std::optional<std::chrono::milliseconds> startPosition;
+    std::optional<std::chrono::milliseconds> duration;
     bool exitOnEnd = false;
     bool noGui = false;
+    bool noSettings = false;
+    bool frameless = false;
+    std::optional<QString> statsFile;
+    bool noAudio = false;
     QString graphicsApi;
     QString mediaBackend;
+    std::optional<QRect> geometry;
 };
 
-std::optional<CLIArgs> parseArgs(QCoreApplication &app)
+[[nodiscard]] std::optional<CLIArgs> parseArgs(QCoreApplication &app)
 {
     QCommandLineParser parser;
     parser.setApplicationDescription(
@@ -65,11 +78,54 @@ std::optional<CLIArgs> parseArgs(QCoreApplication &app)
     const QCommandLineOption noGuiOption(
         "no-gui",
         "Hide the controls and settings, leaving only the video. Useful for screenshots.");
+    const QCommandLineOption startPositionOption(
+        "start-position",
+        "Position in milliseconds where playback of the source starts. Only the first "
+        "playback starts there; further loops start from the beginning. The app exits "
+        "with an error if the source is not seekable or shorter than this.",
+        "ms");
+    const QCommandLineOption durationOption(
+        "duration",
+        "Exit with code 0 after playing the source for this many seconds, counted from the "
+        "first video frame, or from the start of playback if the source has no video. "
+        "Decimals are allowed.",
+        "seconds");
+    const QCommandLineOption statsOption(
+        "stats",
+        "On exit, write statistics about the received video frames as JSON to this file: "
+        "frames received and skipped, time from process start to the first frame, average "
+        "frame rate, media time played, and the pixel format and size of the first frame. "
+        "The file is created, or emptied, at startup.",
+        "file");
+    const QCommandLineOption noAudioOption(
+        "no-audio",
+        "Play without audio: no audio output is attached and the audio track is disabled, so "
+        "audio is neither decoded nor played.");
+    const QCommandLineOption framelessOption(
+        "frameless",
+        "Show the window without a frame or title bar.");
+    const QCommandLineOption noSettingsOption(
+        "no-settings",
+        "Ignore saved settings and do not save any. Settings changed during this run are "
+        "kept in a temporary directory that is deleted on exit. Useful when running several "
+        "instances at the same time.");
+    const QCommandLineOption geometryOption(
+        "geometry",
+        "Position and size of the window content area, excluding the window frame, in "
+        "device-independent pixels, as \"x,y,width,height\". For example 0,0,1280,720.",
+        "x,y,width,height");
     parser.addOption(graphicsApiOption);
     parser.addOption(mediaBackendOption);
     parser.addOption(loopsOption);
     parser.addOption(exitOnEndOption);
     parser.addOption(noGuiOption);
+    parser.addOption(geometryOption);
+    parser.addOption(noSettingsOption);
+    parser.addOption(startPositionOption);
+    parser.addOption(durationOption);
+    parser.addOption(framelessOption);
+    parser.addOption(statsOption);
+    parser.addOption(noAudioOption);
     parser.process(app);
 
     CLIArgs args;
@@ -125,8 +181,58 @@ std::optional<CLIArgs> parseArgs(QCoreApplication &app)
             args.loops = count;
         }
     }
+    if (parser.isSet(geometryOption)) {
+        const QString value = parser.value(geometryOption);
+        const QStringList parts = value.split(',');
+        bool ok = parts.size() == 4;
+        int numbers[4] = {};
+        for (qsizetype i = 0; ok && i < parts.size(); ++i)
+            numbers[i] = parts[i].trimmed().toInt(&ok);
+        if (!ok || numbers[2] < 1 || numbers[3] < 1)
+            return fail(
+                "Invalid geometry \"" + value
+                + "\", expected \"x,y,width,height\" with a positive width and height.");
+        args.geometry = QRect(numbers[0], numbers[1], numbers[2], numbers[3]);
+    }
+    if (parser.isSet(startPositionOption)) {
+        if (!args.source)
+            return fail("--start-position requires a source.");
+        const QString value = parser.value(startPositionOption);
+        bool ok = false;
+        std::chrono::milliseconds position{ value.toLongLong(&ok) };
+        if (!ok || position < std::chrono::milliseconds::zero())
+            return fail(
+                "Invalid start position \"" + value
+                + "\", expected a non-negative number of milliseconds.");
+        args.startPosition = position;
+    }
+    if (parser.isSet(durationOption)) {
+        if (!args.source)
+            return fail("--duration requires a source.");
+        const QString value = parser.value(durationOption);
+        bool ok = false;
+        std::chrono::duration<double> seconds{ value.toDouble(&ok) };
+        // QTimer intervals are ints of milliseconds.
+        constexpr std::chrono::milliseconds maxDuration{ std::numeric_limits<int>::max() };
+        if (!ok || seconds <= seconds.zero() || seconds > maxDuration)
+            return fail(
+                "Invalid duration \"" + value + "\", expected a positive number of seconds.");
+        args.duration = std::max(
+            std::chrono::milliseconds(1),
+            std::chrono::round<std::chrono::milliseconds>(seconds));
+    }
     args.exitOnEnd = parser.isSet(exitOnEndOption);
     args.noGui = parser.isSet(noGuiOption);
+    args.noSettings = parser.isSet(noSettingsOption);
+    args.frameless = parser.isSet(framelessOption);
+    if (parser.isSet(statsOption)) {
+        QString path = QFileInfo(parser.value(statsOption)).absoluteFilePath();
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return fail("Cannot write stats file \"" + path + "\": " + file.errorString());
+        args.statsFile = path;
+    }
+    args.noAudio = parser.isSet(noAudioOption);
 
     return args;
 }
@@ -146,12 +252,44 @@ int main(int argc, char *argv[])
     if (!args)
         return 1;
 
+    if (args->statsFile) {
+        QObject::connect(
+            &app,
+            &QCoreApplication::aboutToQuit,
+            &app,
+            [path = *args->statsFile]() {
+                QmlMediaPlayerAdvancedHelper::writeStats(path);
+            });
+    }
+
+    // Must outlive every QSettings, including the ones created by QML.
+    std::optional<QTemporaryDir> settingsDir;
+    if (args->noSettings) {
+        settingsDir.emplace();
+        if (!settingsDir->isValid()) {
+            qCritical().noquote() << "Failed to create a temporary settings directory:"
+                                  << settingsDir->errorString();
+            return 1;
+        }
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir->path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settingsDir->path());
+    }
+
     if (args->source)
         QmlMediaPlayerAdvancedHelper::setStartupSource(*args->source);
     if (args->loops)
         QmlMediaPlayerAdvancedHelper::setStartupLoops(*args->loops);
+    if (args->startPosition)
+        QmlMediaPlayerAdvancedHelper::setStartupPosition(*args->startPosition);
+    if (args->duration)
+        QmlMediaPlayerAdvancedHelper::setStartupDuration(*args->duration);
     QmlMediaPlayerAdvancedHelper::setExitOnEnd(args->exitOnEnd);
     QmlMediaPlayerAdvancedHelper::setNoGui(args->noGui);
+    QmlMediaPlayerAdvancedHelper::setNoAudio(args->noAudio);
+    // Changing playback from the UI would invalidate the timing of --duration and the
+    // --stats of the source.
+    QmlMediaPlayerAdvancedHelper::setPlaybackLocked(
+        args->source && (args->duration || args->statsFile));
     if (!args->graphicsApi.isEmpty())
         QmlMediaPlayerAdvancedHelper::setRequestedGraphicsApi(args->graphicsApi);
     if (!args->mediaBackend.isEmpty())
@@ -177,6 +315,19 @@ int main(int argc, char *argv[])
         []() { QCoreApplication::exit(-1); },
         Qt::QueuedConnection);
     engine.loadFromModule("QmlMediaPlayerAdvanced", "QmlMediaPlayerAdvanced");
+
+    if (args->geometry || args->frameless) {
+        const auto rootObjects = engine.rootObjects();
+        for (QObject *object : rootObjects) {
+            auto *window = qobject_cast<QQuickWindow *>(object);
+            if (!window)
+                continue;
+            if (args->frameless)
+                window->setFlags(window->flags() | Qt::FramelessWindowHint);
+            if (args->geometry)
+                window->setGeometry(*args->geometry);
+        }
+    }
 
     // The graphics API is only known once the scene graph has been initialized, which can fail
     // or silently end up on another API. Exit right away if it is not the requested one.
