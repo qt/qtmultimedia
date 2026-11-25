@@ -16,12 +16,15 @@
 //
 
 #include <QtMultimedia/qtmultimediaglobal.h>
+#include <QtCore/qbytearray.h>
 #include <QtCore/qdebug.h>
 #include <QtCore/qglobal.h>
 
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string_view>
 #include <pipewire/extensions/metadata.h>
 #include <system_error>
 
@@ -36,6 +39,10 @@ bool pw_check_library_version(int major, int minor, int micro);
 QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
+
+// returns the value of the "name" member of a JSON object, as found in the values of the
+// "default" metadata object, e.g. {"name": "alsa_output.pci-0000_00_1f.3.analog-stereo"}
+Q_MULTIMEDIA_EXPORT std::optional<QByteArray> jsonParseObjectName(std::string_view json);
 
 // errno helper
 inline std::error_code make_error_code(int errnoValue = errno)
