@@ -14,6 +14,8 @@
 
 #include <spa/param/param.h>
 
+#include <iterator>
+
 QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
@@ -153,7 +155,8 @@ QList<QCameraDevice> QCameraDeviceMonitor::cameraDevices()
     // before deciding which cameras there are.
     context.syncRegistry();
 
-    QList<QCameraDevice> result;
+    std::vector<std::unique_ptr<QCameraDevicePrivate>> cameras;
+    QList<QByteArray> ids;
 
     for (const CameraNode &node : cameraNodes()) {
         const QByteArray id = cameraDeviceId(node.properties);
@@ -178,14 +181,63 @@ QList<QCameraDevice> QCameraDeviceMonitor::cameraDevices()
                 info->photoResolutions.push_back(format.resolution());
         }
 
-        // PipeWire has no notion of a default video source, unlike
-        // default.audio.source, so the first camera in a stable order it is.
-        info->isDefault = result.isEmpty();
-
-        result.push_back(QCameraDevicePrivate::create(std::move(info)));
+        ids.push_back(id);
+        cameras.push_back(std::move(info));
     }
 
+    QList<QCameraDevice> result;
+    if (cameras.empty())
+        return result;
+
+    cameras[size_t(defaultCameraIndex(ids))]->isDefault = true;
+
+    for (std::unique_ptr<QCameraDevicePrivate> &info : cameras)
+        result.push_back(QCameraDevicePrivate::create(std::move(info)));
+
     return result;
+}
+
+void QCameraDeviceMonitor::setDefaultVideoSource(std::optional<QByteArray> objectName)
+{
+    {
+        std::lock_guard guard{ m_mutex };
+        if (m_defaultVideoSourceObjectName == objectName)
+            return;
+        m_defaultVideoSourceObjectName = std::move(objectName);
+    }
+
+    Q_EMIT camerasChanged();
+}
+
+qsizetype QCameraDeviceMonitor::defaultCameraIndex(QSpan<const QByteArray> cameraIds) const
+{
+    using namespace QtMultimediaPrivate;
+
+    Q_ASSERT(!cameraIds.empty());
+
+    std::lock_guard guard{ m_mutex };
+
+    if (!m_defaultVideoSourceObjectName) {
+        qCInfo(lcPipewireCameraMonitor)
+                << "the PipeWire session has no default video source, using the first camera"
+                << cameraIds.front();
+        return 0;
+    }
+
+    const auto defaultNode = ranges::find_if(m_nodes, [&](const auto &entry) {
+        return getNodeName(entry.second.properties) == m_defaultVideoSourceObjectName;
+    });
+    if (defaultNode != m_nodes.end()) {
+        const auto camera = ranges::find(cameraIds, cameraDeviceId(defaultNode->second.properties));
+        if (camera != cameraIds.end())
+            return std::distance(cameraIds.begin(), camera);
+    }
+
+    qCInfo(lcPipewireCameraMonitor)
+            << "the default video source" << *m_defaultVideoSourceObjectName
+            << "of the PipeWire session is not a listed camera, using the first camera"
+            << cameraIds.front();
+    return 0;
 }
 
 void QCameraDeviceMonitor::objectAdded(ObjectId id, PipewireRegistryType type,

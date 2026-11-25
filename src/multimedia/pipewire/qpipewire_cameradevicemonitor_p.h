@@ -24,6 +24,7 @@
 #include <QtMultimedia/qcameradevice.h>
 #include <QtCore/qmutex.h>
 #include <QtCore/qobject.h>
+#include <QtCore/qspan.h>
 
 #include <vector>
 #include <map>
@@ -59,6 +60,11 @@ public:
     // Called on the PipeWire event loop thread.
     void objectAdded(ObjectId, PipewireRegistryType, const spa_dict &properties);
     void objectRemoved(ObjectId);
+    void setDefaultVideoSource(std::optional<QByteArray> objectName);
+
+    // The camera that the session names as its default video source, else the
+    // first one. cameraIds must not be empty.
+    qsizetype defaultCameraIndex(QSpan<const QByteArray> cameraIds) const;
 
 Q_SIGNALS:
     void camerasChanged();
@@ -72,6 +78,7 @@ private:
     mutable QMutex m_mutex;
     std::map<ObjectId, CameraNode> m_nodes;
     std::map<ObjectId, DeviceRecord> m_devices;
+    std::optional<QByteArray> m_defaultVideoSourceObjectName;
 
     // Requires m_mutex.
     const PwPropertyDict *findDeviceProperties(const PwPropertyDict &nodeProperties) const;
