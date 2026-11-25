@@ -105,6 +105,7 @@ QCameraContextManager::~QCameraContextManager()
 {
     m_pwInstance->runWithEventLoopLock([&] {
         m_deviceMonitor.reset();
+        m_defaultMetadataMonitor.reset();
         m_registry.reset();
         m_coreConnection.reset();
     });
@@ -168,10 +169,20 @@ void QCameraContextManager::objectRemoved(ObjectId id)
     m_deviceMonitor->objectRemoved(id);
 }
 
+void QCameraContextManager::defaultDeviceChanged(DefaultDeviceKind kind,
+                                                 std::optional<QByteArray> name)
+{
+    if (kind == DefaultDeviceKind::VideoSource)
+        m_deviceMonitor->setDefaultVideoSource(std::move(name));
+}
+
 void QCameraContextManager::startDeviceMonitor()
 {
     m_registry.emplace(m_coreConnection.get());
     m_registry->addObserver(*this);
+
+    // the "default" metadata informs us about the "default" devices
+    m_defaultMetadataMonitor.emplace(*m_registry, "default", m_defaultDeviceTracker);
 }
 
 } // namespace QtPipeWire

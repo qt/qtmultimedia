@@ -46,12 +46,45 @@ DictFixture v4l2NodeProperties(const char *nodeName, const char *serial = "1")
     } };
 }
 
+DictFixture libcameraNodeProperties(const char *nodeName, const char *serial = "1")
+{
+    return DictFixture{ PwPropertyDict{
+            { "media.class", "Video/Source" },
+            { "device.api", "libcamera" },
+            { "node.name", nodeName },
+            { "object.serial", serial },
+    } };
+}
+
 DictFixture deviceProperties(const char *description)
 {
     return DictFixture{ PwPropertyDict{
             { "device.description", description },
     } };
 }
+
+QList<QByteArray> listedCameraIds(const QCameraDeviceMonitor &monitor)
+{
+    QList<QByteArray> ids;
+    for (const QCameraDeviceMonitor::CameraNode &node : monitor.cameraNodes())
+        ids.push_back(cameraDeviceId(node.properties));
+    return ids;
+}
+
+// Three cameras: cam_a and cam_c through V4L2, cam_b through libcamera.
+struct ThreeCameras
+{
+    explicit ThreeCameras(QCameraDeviceMonitor &monitor)
+    {
+        monitor.objectAdded(ObjectId{ 1 }, PipewireRegistryType::Node, camA.dict());
+        monitor.objectAdded(ObjectId{ 2 }, PipewireRegistryType::Node, camB.dict());
+        monitor.objectAdded(ObjectId{ 3 }, PipewireRegistryType::Node, camC.dict());
+    }
+
+    const DictFixture camA = v4l2NodeProperties("cam_a", "11");
+    const DictFixture camB = libcameraNodeProperties("cam_b", "12");
+    const DictFixture camC = v4l2NodeProperties("cam_c", "13");
+};
 
 } // namespace
 
@@ -79,6 +112,13 @@ private slots:
 
     void objectAdded_emitsCamerasChanged_forCameraNode();
     void objectAdded_doesNotEmitCamerasChanged_forNonCameraNode();
+
+    void defaultCameraIndex_returnsDefaultVideoSource_matchedByNodeName();
+    void defaultCameraIndex_returnsFirstCamera_withoutDefaultVideoSource();
+    void defaultCameraIndex_followsReplacement_afterDefaultIsCleared();
+    void defaultCameraIndex_returnsFirstCamera_whenDefaultVideoSourceIsNotListed();
+
+    void setDefaultVideoSource_emitsCamerasChanged_whenTheNameChanges();
 };
 
 void tst_QPipeWireCameraDeviceMonitor::objectAdded_addsCameraNode_visibleInCameraNodes()
@@ -256,6 +296,97 @@ void tst_QPipeWireCameraDeviceMonitor::objectAdded_doesNotEmitCamerasChanged_for
     monitor.objectAdded(ObjectId{ 1 }, PipewireRegistryType::Node, audioNode.dict());
 
     QCOMPARE(spy.size(), 0);
+}
+
+void tst_QPipeWireCameraDeviceMonitor::
+        defaultCameraIndex_returnsDefaultVideoSource_matchedByNodeName()
+{
+    QCameraDeviceMonitor monitor;
+    ThreeCameras cameras{ monitor };
+
+    monitor.setDefaultVideoSource("cam_b"_ba);
+
+    QCOMPARE(listedCameraIds(monitor), (QList<QByteArray>{ "pw:cam_a", "pw:cam_b", "pw:cam_c" }));
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 1);
+}
+
+void tst_QPipeWireCameraDeviceMonitor::
+        defaultCameraIndex_returnsFirstCamera_withoutDefaultVideoSource()
+{
+    QCameraDeviceMonitor monitor;
+    ThreeCameras cameras{ monitor };
+
+    QTest::ignoreMessage(QtInfoMsg,
+                         "the PipeWire session has no default video source, "
+                         "using the first camera \"pw:cam_a\"");
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 0);
+
+    // a default that the session removes again
+    monitor.setDefaultVideoSource("cam_b"_ba);
+    monitor.setDefaultVideoSource(std::nullopt);
+
+    QTest::ignoreMessage(QtInfoMsg,
+                         "the PipeWire session has no default video source, "
+                         "using the first camera \"pw:cam_a\"");
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 0);
+}
+
+void tst_QPipeWireCameraDeviceMonitor::defaultCameraIndex_followsReplacement_afterDefaultIsCleared()
+{
+    QCameraDeviceMonitor monitor;
+    ThreeCameras cameras{ monitor };
+    const auto ids = listedCameraIds(monitor);
+
+    monitor.setDefaultVideoSource("cam_b"_ba);
+    monitor.setDefaultVideoSource(std::nullopt);
+    monitor.setDefaultVideoSource("cam_c"_ba);
+
+    QCOMPARE(monitor.defaultCameraIndex(ids), 2);
+}
+
+void tst_QPipeWireCameraDeviceMonitor::
+        defaultCameraIndex_returnsFirstCamera_whenDefaultVideoSourceIsNotListed()
+{
+    QCameraDeviceMonitor monitor;
+    ThreeCameras cameras{ monitor };
+
+    // a node that is no camera
+    monitor.setDefaultVideoSource("screen_share"_ba);
+
+    QTest::ignoreMessage(QtInfoMsg,
+                         "the default video source \"screen_share\" of the PipeWire session "
+                         "is not a listed camera, using the first camera \"pw:cam_a\"");
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 0);
+
+    // a camera node that is not listed, e.g. one without usable formats
+    monitor.setDefaultVideoSource("cam_c"_ba);
+
+    QTest::ignoreMessage(QtInfoMsg,
+                         "the default video source \"cam_c\" of the PipeWire session "
+                         "is not a listed camera, using the first camera \"pw:cam_a\"");
+    QCOMPARE(monitor.defaultCameraIndex(QList<QByteArray>{ "pw:cam_a", "pw:cam_b" }), 0);
+}
+
+void tst_QPipeWireCameraDeviceMonitor::
+        setDefaultVideoSource_emitsCamerasChanged_whenTheNameChanges()
+{
+    QCameraDeviceMonitor monitor;
+    ThreeCameras cameras{ monitor };
+    QSignalSpy spy(&monitor, &QCameraDeviceMonitor::camerasChanged);
+
+    monitor.setDefaultVideoSource("cam_b"_ba);
+    QCOMPARE(spy.size(), 1);
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 1);
+
+    monitor.setDefaultVideoSource("cam_c"_ba);
+    QCOMPARE(spy.size(), 2);
+    QCOMPARE(monitor.defaultCameraIndex(listedCameraIds(monitor)), 2);
+
+    monitor.setDefaultVideoSource("cam_c"_ba);
+    QCOMPARE(spy.size(), 2);
+
+    monitor.setDefaultVideoSource(std::nullopt);
+    QCOMPARE(spy.size(), 3);
 }
 
 QTEST_GUILESS_MAIN(tst_QPipeWireCameraDeviceMonitor)

@@ -17,6 +17,7 @@
 
 #include <QtMultimedia/private/qpipewire_cameradevicemonitor_p.h>
 #include <QtMultimedia/private/qpipewire_instance_p.h>
+#include <QtMultimedia/private/qpipewire_metadatamonitor_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
 #include <QtMultimedia/private/qpipewire_registry_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
@@ -32,7 +33,8 @@ QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
 
-class Q_MULTIMEDIA_EXPORT QCameraContextManager final : private QPipewireRegistryObserver
+class Q_MULTIMEDIA_EXPORT QCameraContextManager final : private QPipewireRegistryObserver,
+                                                        private QPipewireDefaultDeviceObserver
 {
 public:
     QCameraContextManager();
@@ -58,6 +60,7 @@ public:
 private:
     void objectAdded(const RegistryObject &) override;
     void objectRemoved(ObjectId) override;
+    void defaultDeviceChanged(DefaultDeviceKind, std::optional<QByteArray> name) override;
 
     void startDeviceMonitor();
 
@@ -71,6 +74,8 @@ private:
 
     PwCoreConnectionHandle m_coreConnection;
     std::optional<QPipewireRegistry> m_registry;
+    QPipewireDefaultDeviceTracker m_defaultDeviceTracker{ *this };
+    std::optional<QPipewireMetadataMonitor> m_defaultMetadataMonitor;
 
     std::optional<QCameraDeviceMonitor> m_deviceMonitor;
 };
