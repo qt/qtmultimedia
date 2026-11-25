@@ -9,11 +9,63 @@
 #include <pipewire/version.h>
 #include <spa/debug/pod.h>
 
+#if __has_include(<spa/utils/json.h>)
+#  include <spa/utils/json.h>
+#else
+#  include <QtCore/qjsondocument.h>
+#  include <QtCore/qjsonvalue.h>
+#endif
+
 #include <cstdarg>
 
 QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
+
+// parse json object with one "name" member
+std::optional<QByteArray> jsonParseObjectName(std::string_view json_str)
+{
+#if __has_include(<spa/utils/json.h>)
+    using namespace std::string_view_literals;
+
+    struct spa_json json;
+    spa_json_init(&json, json_str.data(), json_str.size());
+
+    struct spa_json it;
+    if (spa_json_enter_object(&json, &it) > 0) {
+        char key[256];
+        while (spa_json_get_string(&it, key, sizeof(key)) > 0) {
+            if (key == "name"sv) {
+                char value[16384];
+                if (spa_json_get_string(&it, value, sizeof(value)) >= 0)
+                    return QByteArray{ value };
+            } else {
+                // skip the value of any other member
+                const char *ignoredValue = nullptr;
+                spa_json_next(&it, &ignoredValue);
+            }
+        }
+    }
+
+    return std::nullopt;
+#else
+    // old pipewire does not provide json.h, so we use Qt to parse
+
+    using namespace Qt::Literals;
+
+    QByteArray value{ json_str.data(), qsizetype(json_str.size()) };
+    QJsonDocument doc = QJsonDocument::fromJson(value);
+    if (doc.isNull()) {
+        qWarning() << "JSON parse error:" << json_str;
+        return std::nullopt;
+    }
+
+    QJsonValue name = doc[u"name"_s];
+    if (!name.isString())
+        return std::nullopt;
+    return name.toString().toUtf8();
+#endif
+}
 
 PWThreadedEventLoop::PWThreadedEventLoop(const char *name)
     : m_loop{

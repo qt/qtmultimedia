@@ -3,7 +3,6 @@
 
 #include <QtTest/qtest.h>
 #include <QtMultimedia/qaudioformat.h>
-#include <QtMultimedia/private/qpipewire_audiocontextmanager_p.h>
 #include <QtMultimedia/private/qpipewire_propertydict_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
 #include <QtMultimedia/private/qpipewire_spa_pod_parser_support_p.h>
@@ -60,15 +59,14 @@ private slots:
     // qpipewire_support_p.h
     void strongIdType();
     void errorCode();
+    void jsonParseObjectName_data();
+    void jsonParseObjectName();
+    void jsonParseObjectName_respectsViewLength();
 
     // qpipewire_registry_support_p.h
     void registryType_data();
     void registryType();
     void registryType_unknown();
-
-    // qpipewire_audiocontextmanager_p.h
-    void jsonParseObjectName_data();
-    void jsonParseObjectName();
 
     // qpipewire_propertydict_p.h
     void toPropertyDict();
@@ -212,6 +210,13 @@ void tst_QPipeWireSupport::jsonParseObjectName()
     QFETCH(const std::optional<QByteArray>, expected);
 
     QCOMPARE(QtPipeWire::jsonParseObjectName(json.constData()), expected);
+}
+
+void tst_QPipeWireSupport::jsonParseObjectName_respectsViewLength()
+{
+    using namespace std::string_view_literals;
+    constexpr auto json = R"({"name":"camera"})"sv;
+    QVERIFY(!QtPipeWire::jsonParseObjectName(json.substr(0, 1)));
 }
 
 void tst_QPipeWireSupport::toPropertyDict()
