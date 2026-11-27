@@ -3,20 +3,22 @@
 
 #include <QtMultimediaTestLib/private/udmabuftestutils_p.h>
 #include <QtTest/qtest.h>
-#include <QtMultimedia/private/qdmabuftextureimporter_p.h>
 #include <QtMultimedia/private/qdmabufvideobuffer_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
 #include <QtMultimedia/private/qvideoframe_p.h>
 #include <QtMultimedia/private/qvideotexturehelper_p.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qoffscreensurface.h>
-#include <QtGui/qopenglfunctions.h>
 #include <QtGui/qsurfaceformat.h>
 #include <QtGui/rhi/qrhi.h>
 #include <QtCore/qscopedpointer.h>
 #include <QtCore/qscopeguard.h>
 #include <QtCore/qspan.h>
 #include <QtCore/private/quniquehandle_types_p.h>
+#if QT_CONFIG(linux_dmabuf_egl)
+#  include <QtMultimedia/private/qdmabuftextureimporter_p.h>
+#  include <QtGui/qopenglfunctions.h>
+#endif
 
 #include <memory>
 #include <optional>
@@ -36,7 +38,7 @@ constexpr int bytesPerPixel = 4;
 constexpr int stride = width * bytesPerPixel;
 
 // A solid-color RGBA8888 buffer; byte order in memory is R, G, B, A.
-QByteArray solidColorPixels()
+[[maybe_unused]] QByteArray solidColorPixels()
 {
     QByteArray pixels(stride * height, '\0');
     for (int i = 0; i < width * height; ++i) {
@@ -83,6 +85,7 @@ Nv12UdmabufBacking createNv12UdmabufBacking()
     return backing;
 }
 
+#if QT_CONFIG(linux_dmabuf_egl)
 QByteArray solidColorPixels(char r, char g, char b)
 {
     QByteArray pixels(stride * height, '\0');
@@ -176,6 +179,7 @@ QByteArray readBackRgba(QRhi &rhi, QRhiTexture &rhiTexture)
     gl.glDeleteFramebuffers(1, &fbo);
     return readback;
 }
+#endif // QT_CONFIG(linux_dmabuf_egl)
 
 } // namespace
 
@@ -185,9 +189,10 @@ class tst_QDmaBufVideoBuffer : public QObject
 
 private slots:
     void map_roundTripsPixelData_whenGivenUdmabufBackedPlane();
-    void mapTextures_roundTripsPixelData_whenGivenUdmabufBackedPlane();
     void copyToCpuMemory_roundTripsPixelData_whenGivenUdmabufBackedPlane();
     void map_roundTripsPixelData_whenGivenUdmabufBackedNV12Planes();
+#if QT_CONFIG(linux_dmabuf_egl)
+    void mapTextures_roundTripsPixelData_whenGivenUdmabufBackedPlane();
     void mapTextures_exposesBothHandles_whenGivenUdmabufBackedNV12Planes();
     void mapTextures_exposesSingleHandle_whenGivenUdmabufBackedNV12PlanesSingleImage();
 
@@ -197,6 +202,7 @@ private slots:
     void mapTextures_seesUpdatedContents_whenReusingSlotImage();
     void mapTextures_keepsSlotAlive_whileTexturesAreHeld();
     void slot_canBeReleasedOnAnotherThread();
+#endif
 };
 
 void tst_QDmaBufVideoBuffer::map_roundTripsPixelData_whenGivenUdmabufBackedPlane()
@@ -280,6 +286,7 @@ void tst_QDmaBufVideoBuffer::copyToCpuMemory_roundTripsPixelData_whenGivenUdmabu
     clone.unmap();
 }
 
+#if QT_CONFIG(linux_dmabuf_egl)
 void tst_QDmaBufVideoBuffer::mapTextures_roundTripsPixelData_whenGivenUdmabufBackedPlane()
 {
     if (!canUseUdmabuf())
@@ -348,6 +355,7 @@ void tst_QDmaBufVideoBuffer::mapTextures_roundTripsPixelData_whenGivenUdmabufBac
 
     QCOMPARE(readback, pixels);
 }
+#endif // QT_CONFIG(linux_dmabuf_egl)
 
 void tst_QDmaBufVideoBuffer::map_roundTripsPixelData_whenGivenUdmabufBackedNV12Planes()
 {
@@ -381,6 +389,7 @@ void tst_QDmaBufVideoBuffer::map_roundTripsPixelData_whenGivenUdmabufBackedNV12P
     buffer.unmap();
 }
 
+#if QT_CONFIG(linux_dmabuf_egl)
 void tst_QDmaBufVideoBuffer::mapTextures_exposesBothHandles_whenGivenUdmabufBackedNV12Planes()
 {
     if (!canUseUdmabuf())
@@ -676,6 +685,7 @@ void tst_QDmaBufVideoBuffer::slot_canBeReleasedOnAnotherThread()
 
     QVERIFY(weakSlot.expired());
 }
+#endif // QT_CONFIG(linux_dmabuf_egl)
 
 int main(int argc, char *argv[])
 {
