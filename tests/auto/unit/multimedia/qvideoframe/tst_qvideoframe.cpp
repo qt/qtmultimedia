@@ -186,6 +186,11 @@ private slots:
     void createFromImage_data();
     void createNull();
     void createEndOfStreamFrame_returnsInvalidFrame_withStartTime();
+    void operatorEqual_returnsTrue_whenBothFramesAreDefaultConstructed();
+    void operatorEqual_returnsTrue_whenFrameIsCopied();
+    void operatorEqual_returnsFalse_whenFramesAreConstructedSeparately();
+    void operatorEqual_returnsFalse_whenComparingDefaultConstructedWithValidFrame();
+    void moveConstructor_leavesSourceWithDefaultValues();
     void destructor_deletesVideoBuffer();
     void destructorOfPrivateData_unmapsAndDeletesVideoBuffer_whenNoMoreFramesCopies();
     void copy_data();
@@ -473,6 +478,82 @@ void tst_QVideoFrame::createEndOfStreamFrame_returnsInvalidFrame_withStartTime()
     QVERIFY(!frame.isValid());
     QCOMPARE(frame.startTime(), qint64(1000));
     QCOMPARE(frame.endTime(), qint64(-1));
+}
+
+void tst_QVideoFrame::operatorEqual_returnsTrue_whenBothFramesAreDefaultConstructed()
+{
+    QVideoFrame frame1;
+    QVideoFrame frame2;
+
+    QVERIFY(frame1 == frame2);
+    QVERIFY(!(frame1 != frame2));
+    QVERIFY(frame1 == QVideoFrame());
+}
+
+void tst_QVideoFrame::operatorEqual_returnsTrue_whenFrameIsCopied()
+{
+    QVideoFrame frame(QVideoFrameFormat(QSize(16, 16), QVideoFrameFormat::Format_ARGB8888));
+    QVideoFrame copyConstructed(frame);
+    QVideoFrame copyAssigned;
+    copyAssigned = frame;
+
+    QVERIFY(copyConstructed == frame);
+    QVERIFY(!(copyConstructed != frame));
+    QVERIFY(copyAssigned == frame);
+    QVERIFY(!(copyAssigned != frame));
+}
+
+void tst_QVideoFrame::operatorEqual_returnsFalse_whenFramesAreConstructedSeparately()
+{
+    QVideoFrameFormat format(QSize(16, 16), QVideoFrameFormat::Format_ARGB8888);
+    QVideoFrame frame1(format);
+    QVideoFrame frame2(format);
+
+    QVERIFY(!(frame1 == frame2));
+    QVERIFY(frame1 != frame2);
+}
+
+void tst_QVideoFrame::operatorEqual_returnsFalse_whenComparingDefaultConstructedWithValidFrame()
+{
+    QVideoFrame validFrame(QVideoFrameFormat(QSize(16, 16), QVideoFrameFormat::Format_ARGB8888));
+    QVideoFrame defaultFrame;
+
+    QVERIFY(!(validFrame == defaultFrame));
+    QVERIFY(validFrame != defaultFrame);
+    QVERIFY(!(defaultFrame == validFrame));
+    QVERIFY(defaultFrame != validFrame);
+}
+
+void tst_QVideoFrame::moveConstructor_leavesSourceWithDefaultValues()
+{
+    QVideoFrame frame(QVideoFrameFormat(QSize(16, 16), QVideoFrameFormat::Format_ARGB8888));
+    frame.setStartTime(1000);
+    frame.setEndTime(2000);
+    frame.setRotation(QtVideo::Rotation::Clockwise90);
+    frame.setMirrored(true);
+    frame.setStreamFrameRate(30.);
+    frame.setSubtitleText(u"subtitle"_s);
+
+    QVideoFrame movedTo(std::move(frame));
+
+    QVERIFY(movedTo.isValid());
+    QCOMPARE(movedTo.startTime(), qint64(1000));
+
+    // NOLINTBEGIN(bugprone-use-after-move)
+    QVERIFY(!frame.isValid());
+    QVERIFY(!frame.isMapped());
+    QCOMPARE(frame.pixelFormat(), QVideoFrameFormat::Format_Invalid);
+    QCOMPARE(frame.size(), QSize());
+    QCOMPARE(frame.startTime(), qint64(-1));
+    QCOMPARE(frame.endTime(), qint64(-1));
+    QCOMPARE(frame.rotation(), QtVideo::Rotation::None);
+    QCOMPARE(frame.mirrored(), false);
+    QCOMPARE(frame.streamFrameRate(), 0.);
+    QCOMPARE(frame.subtitleText(), QString());
+    QCOMPARE(frame.planeCount(), 0);
+    QVERIFY(!frame.map(QVideoFrame::ReadOnly));
+    QVERIFY(frame == QVideoFrame());
+    // NOLINTEND(bugprone-use-after-move)
 }
 
 void tst_QVideoFrame::destructor_deletesVideoBuffer()
