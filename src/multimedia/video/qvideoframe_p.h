@@ -96,6 +96,8 @@ public:
         return frame.d ? frame.d->videoBuffer.get() : nullptr;
     }
 
+    static Q_MULTIMEDIA_EXPORT QVideoFrame cloneToCPUMemory(const QVideoFrame &source);
+
     QVideoFrame adoptThisByVideoFrame()
     {
         QVideoFrame frame;

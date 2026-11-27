@@ -5,6 +5,7 @@
 #include <QtMultimedia/qvideoframeformat.h>
 #include <QtMultimedia/private/qimagevideobuffer_p.h>
 #include <QtMultimedia/private/qmemoryvideobuffer_p.h>
+#include <QtMultimedia/private/qvideoframe_p.h>
 
 using BufferPtr = std::shared_ptr<QAbstractVideoBuffer>;
 
@@ -32,6 +33,11 @@ private slots:
 
     void imageBuffer_fixesInputImage_data();
     void imageBuffer_fixesInputImage();
+
+    void cloneToCPUMemory_copiesAllPlanes();
+    void cloneToCPUMemory_isIndependentFromSource();
+    void cloneToCPUMemory_preservesMetadata();
+    void cloneToCPUMemory_returnsInvalidFrame_whenSourceHasNoData();
 
 private:
     void generateImageAndMemoryBuffersWithAllModes() const
@@ -226,6 +232,82 @@ void tst_QVideoBuffers::imageBuffer_fixesInputImage()
 
     if (inputImageFormat == underlyingImageFormat)
         QCOMPARE(m_image.constBits(), underlyingImage.constBits());
+}
+
+void tst_QVideoBuffers::cloneToCPUMemory_copiesAllPlanes()
+{
+    const QSize size(6, 4);
+    auto buffer = std::make_unique<QMultiPlaneMemoryVideoBuffer>(
+            QVarLengthArray<QMultiPlaneMemoryVideoBuffer::Plane, 4>{
+                    { QByteArray(24, char(1)), 6 },
+                    { QByteArray(6, char(2)), 3 },
+                    { QByteArray(6, char(3)), 3 },
+            });
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::move(buffer), QVideoFrameFormat(size, QVideoFrameFormat::Format_YUV420P));
+
+    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVERIFY(clone.isValid());
+    QCOMPARE(clone.pixelFormat(), QVideoFrameFormat::Format_YUV420P);
+    QCOMPARE(clone.size(), size);
+
+    QVERIFY(clone.map(QVideoFrame::ReadOnly));
+    QVERIFY(source.map(QVideoFrame::ReadOnly));
+    QCOMPARE(clone.planeCount(), 3);
+    for (int plane = 0; plane < 3; ++plane) {
+        QCOMPARE(clone.bytesPerLine(plane), source.bytesPerLine(plane));
+        QCOMPARE(clone.mappedBytes(plane), source.mappedBytes(plane));
+        QCOMPARE(QByteArray(reinterpret_cast<const char *>(clone.bits(plane)),
+                            clone.mappedBytes(plane)),
+                 QByteArray(reinterpret_cast<const char *>(source.bits(plane)),
+                            source.mappedBytes(plane)));
+    }
+    clone.unmap();
+    source.unmap();
+}
+
+void tst_QVideoBuffers::cloneToCPUMemory_isIndependentFromSource()
+{
+    QByteArray data(16, char(1));
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::make_unique<QMemoryVideoBuffer>(data, 4),
+            QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
+
+    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QVERIFY(clone.map(QVideoFrame::WriteOnly));
+    std::fill_n(clone.bits(0), clone.mappedBytes(0), uchar(2));
+    clone.unmap();
+
+    QVERIFY(source.map(QVideoFrame::ReadOnly));
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(source.bits(0)), source.mappedBytes(0)),
+             data);
+    source.unmap();
+}
+
+void tst_QVideoBuffers::cloneToCPUMemory_preservesMetadata()
+{
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::make_unique<QMemoryVideoBuffer>(QByteArray(16, char(0)), 4),
+            QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
+    source.setStartTime(1000);
+    source.setEndTime(2000);
+    source.setSubtitleText(QStringLiteral("subtitle"));
+
+    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QCOMPARE(clone.startTime(), 1000);
+    QCOMPARE(clone.endTime(), 2000);
+    QCOMPARE(clone.subtitleText(), QStringLiteral("subtitle"));
+    QCOMPARE(clone.surfaceFormat(), source.surfaceFormat());
+}
+
+void tst_QVideoBuffers::cloneToCPUMemory_returnsInvalidFrame_whenSourceHasNoData()
+{
+    QVideoFrame source = QVideoFramePrivate::createFrame(
+            std::make_unique<QMemoryVideoBuffer>(QByteArray{}, 4),
+            QVideoFrameFormat(QSize(4, 4), QVideoFrameFormat::Format_ARGB8888));
+
+    QVideoFrame clone = QVideoFramePrivate::cloneToCPUMemory(source);
+    QCOMPARE(clone.isValid(), false);
 }
 
 QTEST_APPLESS_MAIN(tst_QVideoBuffers);

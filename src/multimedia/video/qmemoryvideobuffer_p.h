@@ -6,6 +6,11 @@
 
 #include "qabstractvideobuffer.h"
 
+#include <QtCore/qbytearray.h>
+#include <QtCore/qvarlengtharray.h>
+
+#include <memory>
+
 //
 //  W A R N I N G
 //  -------------
@@ -32,6 +37,29 @@ public:
 private:
     int m_bytesPerLine = 0;
     QByteArray m_data;
+};
+
+class Q_MULTIMEDIA_EXPORT QMultiPlaneMemoryVideoBuffer : public QAbstractVideoBuffer
+{
+public:
+    struct Plane
+    {
+        QByteArray data;
+        int bytesPerLine = 0;
+    };
+
+    explicit QMultiPlaneMemoryVideoBuffer(QVarLengthArray<Plane, 4> planes);
+    ~QMultiPlaneMemoryVideoBuffer() override;
+
+    // Copies every plane reported by source.map(ReadOnly). Returns nullptr if the source has no data.
+    static std::unique_ptr<QMultiPlaneMemoryVideoBuffer> copyFrom(QAbstractVideoBuffer &source);
+
+    MapData map(QVideoFrame::MapMode mode) override;
+
+    QVideoFrameFormat format() const override { return {}; }
+
+private:
+    QVarLengthArray<Plane, 4> m_planes;
 };
 
 QT_END_NAMESPACE

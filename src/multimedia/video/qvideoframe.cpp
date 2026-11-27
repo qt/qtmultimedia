@@ -1083,5 +1083,25 @@ QDebug operator<<(QDebug dbg, const QVideoFrame& f)
 }
 #endif
 
+QVideoFrame QVideoFramePrivate::cloneToCPUMemory(const QVideoFrame &source)
+{
+    QAbstractVideoBuffer *sourceBuffer = buffer(source);
+    if (!sourceBuffer)
+        return {};
+
+    auto copy = QMultiPlaneMemoryVideoBuffer::copyFrom(*sourceBuffer);
+    if (!copy)
+        return {};
+
+    QVideoFrame clone = createFrame(std::move(copy), source.surfaceFormat());
+
+    QVideoFramePrivate *cloneHandle = handle(clone);
+    cloneHandle->startTime = source.startTime();
+    cloneHandle->endTime = source.endTime();
+    cloneHandle->subtitleText = source.subtitleText();
+    cloneHandle->presentationTransformation = source.d->presentationTransformation;
+    return clone;
+}
+
 QT_END_NAMESPACE
 
