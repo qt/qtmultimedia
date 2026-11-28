@@ -368,11 +368,25 @@ qt_feature("ffmpeg_stubs" PRIVATE
     CONDITION QT_FEATURE_ffmpeg AND FFMPEG_STUBS AND FFMPEG_SHARED_LIBRARIES
 )
 
+# libcamera 0.8.0 and later require C++20.
+set(LIBCAMERA_NEEDS_CXX20 OFF CACHE INTERNAL "")
+if(TARGET LibCamera::LibCamera AND LibCamera_VERSION AND
+   LibCamera_VERSION VERSION_GREATER_EQUAL "0.8.0" AND NOT QT_FEATURE_cxx20)
+    set(LIBCAMERA_NEEDS_CXX20 ON CACHE INTERNAL "")
+endif()
+
 qt_feature("libcamera" PRIVATE
     LABEL "libcamera"
     ENABLE INPUT_libcamera STREQUAL 'yes'
     DISABLE INPUT_libcamera STREQUAL 'no'
     CONDITION LINUX AND TARGET LibCamera::LibCamera AND QT_FEATURE_thread
+              AND NOT LIBCAMERA_NEEDS_CXX20
+)
+
+qt_configure_add_report_entry(
+    TYPE WARNING
+    MESSAGE "libcamera ${LibCamera_VERSION} requires C++20, but Qt is built without C++20 support. The libcamera plugin is disabled. Reconfigure Qt with -feature-c++20 to enable it."
+    CONDITION LINUX AND LIBCAMERA_NEEDS_CXX20 AND NOT INPUT_libcamera STREQUAL 'no'
 )
 
 qt_configure_add_summary_section(NAME "Qt Multimedia")
