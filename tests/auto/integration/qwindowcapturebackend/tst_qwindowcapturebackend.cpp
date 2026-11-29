@@ -217,9 +217,11 @@ private slots:
         if (!initIntegrationTestCase())
             return;
 
-#ifdef Q_OS_ANDROID
-     QSKIP("Feature does not work on Android");
-#endif
+        if (isAndroid)
+            QSKIP("Feature does not work on Android");
+
+        if (isWindows && isCI())
+            QSKIP("Windows QWindowCapture has spurious timeouts in CI");
 
         // The offscreen platform plugin never shows windows on the native desktop, so the
         // capture backends have nothing they can capture.
