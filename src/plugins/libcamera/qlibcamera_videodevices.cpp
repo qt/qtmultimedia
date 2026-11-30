@@ -16,6 +16,7 @@
 #include <libcamera/pixel_format.h>
 #include <libcamera/property_ids.h>
 #include <libcamera/stream.h>
+#include <libcamera/version.h>
 
 QT_BEGIN_NAMESPACE
 
@@ -53,10 +54,17 @@ static QCameraDevice::Position positionFromLibcamera(const ControlList &properti
         return QCameraDevice::UnspecifiedPosition;
 
     switch (*location) {
+#if QT_VERSION_CHECK(LIBCAMERA_VERSION_MAJOR, LIBCAMERA_VERSION_MINOR, LIBCAMERA_VERSION_PATCH) >= QT_VERSION_CHECK(0, 8, 0)
+    case properties::LocationFront:
+        return QCameraDevice::FrontFace;
+    case properties::LocationBack:
+        return QCameraDevice::BackFace;
+#else
     case properties::CameraLocationFront:
         return QCameraDevice::FrontFace;
     case properties::CameraLocationBack:
         return QCameraDevice::BackFace;
+#endif
     default:
         return QCameraDevice::UnspecifiedPosition;
     }
