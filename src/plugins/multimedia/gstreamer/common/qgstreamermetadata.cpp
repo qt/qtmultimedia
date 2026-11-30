@@ -69,7 +69,7 @@ QImage parseImage(const GValue &val)
             if (buffer) {
                 GstMapInfo info;
                 gst_buffer_map(buffer, &info, GST_MAP_READ);
-                QImage image = QImage::fromData(info.data, info.size, name);
+                QImage image = QImage::fromData(info.data, info.size);
                 gst_buffer_unmap(buffer, &info);
                 return image;
             }
