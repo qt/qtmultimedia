@@ -47,7 +47,10 @@ QWindowsMediaFoundation::QWindowsMediaFoundation()
             && setProcAddress(m_mfplat, mfCreateMemoryBuffer, "MFCreateMemoryBuffer")
             && setProcAddress(m_mfplat, mfCreateSample, "MFCreateSample")
             && setProcAddress(m_mfplat, mfCreateAttributes, "MFCreateAttributes")
+            && setProcAddress(m_mfplat, mfGetStrideForBitmapInfoHeader,
+                              "MFGetStrideForBitmapInfoHeader")
             && setProcAddress(m_mf, mfEnumDeviceSources, "MFEnumDeviceSources")
+            && setProcAddress(m_mf, mfCreateDeviceSource, "MFCreateDeviceSource")
             && setProcAddress(m_mfreadwrite, mfCreateSourceReaderFromMediaSource,
                               "MFCreateSourceReaderFromMediaSource");
 
