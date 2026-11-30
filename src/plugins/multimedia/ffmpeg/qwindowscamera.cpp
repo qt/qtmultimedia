@@ -11,6 +11,7 @@
 #include <private/qvideoframe_p.h>
 #include <private/qcomobject_p.h>
 #include <private/qwmf_support_p.h>
+#include <private/qwindowsmediafoundation_p.h>
 
 #include <QtCore/private/qsystemerror_p.h>
 
@@ -73,17 +74,19 @@ private:
     QMutex m_mutex;
 };
 
-ComPtr<IMFSourceReader> createCameraReader(IMFMediaSource *mediaSource,
+ComPtr<IMFSourceReader> createCameraReader(const QWindowsMediaFoundation &wmf,
+                                           IMFMediaSource *mediaSource,
                                            const ComPtr<CameraReaderCallback> &callback)
 {
     ComPtr<IMFSourceReader> sourceReader;
     ComPtr<IMFAttributes> readerAttributes;
 
-    HRESULT hr = MFCreateAttributes(readerAttributes.GetAddressOf(), 1);
+    HRESULT hr = wmf.mfCreateAttributes(readerAttributes.GetAddressOf(), 1);
     if (SUCCEEDED(hr)) {
         hr = readerAttributes->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK, callback.Get());
         if (SUCCEEDED(hr)) {
-            hr = MFCreateSourceReaderFromMediaSource(mediaSource, readerAttributes.Get(), sourceReader.GetAddressOf());
+            hr = wmf.mfCreateSourceReaderFromMediaSource(mediaSource, readerAttributes.Get(),
+                                                         sourceReader.GetAddressOf());
             if (SUCCEEDED(hr))
                 return sourceReader;
         }
@@ -93,11 +96,12 @@ ComPtr<IMFSourceReader> createCameraReader(IMFMediaSource *mediaSource,
     return sourceReader;
 }
 
-ComPtr<IMFMediaSource> createCameraSource(const QString &deviceId)
+ComPtr<IMFMediaSource> createCameraSource(const QWindowsMediaFoundation &wmf,
+                                          const QString &deviceId)
 {
     ComPtr<IMFMediaSource> mediaSource;
     ComPtr<IMFAttributes> sourceAttributes;
-    HRESULT hr = MFCreateAttributes(sourceAttributes.GetAddressOf(), 2);
+    HRESULT hr = wmf.mfCreateAttributes(sourceAttributes.GetAddressOf(), 2);
     if (SUCCEEDED(hr)) {
         hr = sourceAttributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
                                        MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
@@ -105,7 +109,7 @@ ComPtr<IMFMediaSource> createCameraSource(const QString &deviceId)
             hr = sourceAttributes->SetString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
                                              reinterpret_cast<LPCWSTR>(deviceId.utf16()));
             if (SUCCEEDED(hr)) {
-                hr = MFCreateDeviceSource(sourceAttributes.Get(), mediaSource.GetAddressOf());
+                hr = wmf.mfCreateDeviceSource(sourceAttributes.Get(), mediaSource.GetAddressOf());
                 if (SUCCEEDED(hr))
                     return mediaSource;
             }
@@ -115,7 +119,8 @@ ComPtr<IMFMediaSource> createCameraSource(const QString &deviceId)
     return mediaSource;
 }
 
-int calculateVideoFrameStride(IMFMediaType *videoType, int width)
+int calculateVideoFrameStride(const QWindowsMediaFoundation &wmf, IMFMediaType *videoType,
+                              int width)
 {
     Q_ASSERT(videoType);
 
@@ -123,7 +128,7 @@ int calculateVideoFrameStride(IMFMediaType *videoType, int width)
     HRESULT hr = videoType->GetGUID(MF_MT_SUBTYPE, &subtype);
     if (SUCCEEDED(hr)) {
         LONG stride = 0;
-        hr = MFGetStrideForBitmapInfoHeader(subtype.Data1, width, &stride);
+        hr = wmf.mfGetStrideForBitmapInfoHeader(subtype.Data1, width, &stride);
         if (SUCCEEDED(hr))
             return int(qAbs(stride));
     }
@@ -180,14 +185,20 @@ class ActiveCamera
 public:
     static std::unique_ptr<ActiveCamera> create(QWindowsCamera &wc, const QCameraDevice &device, const QCameraFormat &format)
     {
-        auto ac = std::unique_ptr<ActiveCamera>(new ActiveCamera(wc));
-        ac->m_source = createCameraSource(QString::fromUtf8(device.id()));
+        QWindowsMediaFoundation *wmf = QWindowsMediaFoundation::instance();
+        if (!wmf) {
+            qWarning() << "Windows Media Foundation is not available; cannot open camera";
+            return {};
+        }
+
+        auto ac = std::unique_ptr<ActiveCamera>(new ActiveCamera(wc, *wmf));
+        ac->m_source = createCameraSource(*wmf, QString::fromUtf8(device.id()));
         if (!ac->m_source)
             return {};
 
         ac->m_readerCallback = makeComObject<CameraReaderCallback>();
         ac->m_readerCallback->setActiveCamera(ac.get());
-        ac->m_reader = createCameraReader(ac->m_source.Get(), ac->m_readerCallback);
+        ac->m_reader = createCameraReader(*wmf, ac->m_source.Get(), ac->m_readerCallback);
         if (!ac->m_reader)
             return {};
 
@@ -208,7 +219,7 @@ public:
                 m_frameFormat.setColorRange(QCameraFormatPrivate::getColorRange(format));
                 m_frameFormat.setColorSpace(QCameraFormatPrivate::getColorSpace(format));
                 m_videoFrameStride =
-                        calculateVideoFrameStride(videoType.Get(), format.resolution().width());
+                        calculateVideoFrameStride(m_wmf, videoType.Get(), format.resolution().width());
             }
         }
 
@@ -269,7 +280,10 @@ public:
     }
 
 private:
-    explicit ActiveCamera(QWindowsCamera &wc) : m_windowsCamera(wc), m_flushWait(0) { }
+    ActiveCamera(QWindowsCamera &wc, const QWindowsMediaFoundation &wmf)
+        : m_windowsCamera(wc), m_wmf(wmf), m_flushWait(0)
+    {
+    }
 
     void flush()
     {
@@ -279,6 +293,7 @@ private:
     }
 
     QWindowsCamera &m_windowsCamera;
+    const QWindowsMediaFoundation &m_wmf;
 
     QSemaphore m_flushWait;
 

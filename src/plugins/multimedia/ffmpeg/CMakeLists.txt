@@ -178,9 +178,6 @@ qt_internal_extend_target(FFmpegMediaPluginImplPrivate CONDITION WIN32
     LIBRARIES
         Qt::MultimediaPrivate
         Dwmapi
-        mf
-        mfplat
-        mfreadwrite
         mfuuid
         mincore # QueryUnbiasedInterruptTimePrecise
 )

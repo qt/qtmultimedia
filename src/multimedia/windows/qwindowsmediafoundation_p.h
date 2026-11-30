@@ -24,8 +24,10 @@
 
 QT_BEGIN_NAMESPACE
 
-class QWindowsMediaFoundation
+class Q_MULTIMEDIA_EXPORT QWindowsMediaFoundation
 {
+    Q_DISABLE_COPY_MOVE(QWindowsMediaFoundation)
+
 public:
     static QWindowsMediaFoundation *instance();
 
@@ -40,7 +42,9 @@ public:
     decltype(&::MFCreateMemoryBuffer) mfCreateMemoryBuffer = nullptr;
     decltype(&::MFCreateSample) mfCreateSample = nullptr;
     decltype(&::MFCreateAttributes) mfCreateAttributes = nullptr;
+    decltype(&::MFGetStrideForBitmapInfoHeader) mfGetStrideForBitmapInfoHeader = nullptr;
     decltype(&::MFEnumDeviceSources) mfEnumDeviceSources = nullptr;
+    decltype(&::MFCreateDeviceSource) mfCreateDeviceSource = nullptr;
     decltype(&::MFCreateSourceReaderFromMediaSource) mfCreateSourceReaderFromMediaSource = nullptr;
 
 private:
