@@ -132,6 +132,12 @@ QVideoFrameTexturesUPtr QDmaBufVideoBuffer::mapTextures(QRhi &rhi)
 
     q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity> handles;
     if (m_imageCache) {
+        // A capture driver may have written the frame with the CPU (UVC, vivid). Importing the
+        // buffer cleans the CPU caches, but reusing a cached EGLImage does not, so flush the
+        // writes now.
+        for (const DmaBufPlane &plane : m_planes)
+            dmaBufFlushCpuWrites(plane.fd);
+
         QNativeBufferImage *image =
                 m_imageCache->getOrCreate(rhi, [&]() -> std::unique_ptr<QNativeBufferImage> {
                     auto images = importDmaBufEglImages(rhi, eglContext, m_planes, m_format, m_size,
