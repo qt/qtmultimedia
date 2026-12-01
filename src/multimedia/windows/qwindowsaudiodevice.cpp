@@ -293,7 +293,19 @@ WindowsFormatResult performFormatProbe(ComPtr<IMMDevice> immDev)
 
     if (SUCCEEDED(hr)) {
         QComTaskResource<WAVEFORMATEX> mixFormat;
-        hr = audioClient->GetMixFormat(mixFormat.address());
+
+        // Third-party audio software can hook IMMDevice::Activate and hand out its own
+        // IAudioClient, which may crash. Wrap the call with SEH to keep the application alive.
+#ifdef Q_CC_MSVC
+        __try {
+#endif
+            hr = audioClient->GetMixFormat(mixFormat.address());
+#ifdef Q_CC_MSVC
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            qWarning("IAudioClient::GetMixFormat crashed (SEH exception caught)");
+            return { format, probeData };
+        }
+#endif
         if (SUCCEEDED(hr))
             format.preferredFormat = QWindowsAudioUtils::waveFormatExToFormat(*mixFormat);
     } else {
