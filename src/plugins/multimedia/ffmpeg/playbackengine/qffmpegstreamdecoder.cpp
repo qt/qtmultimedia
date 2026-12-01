@@ -78,6 +78,7 @@ void StreamDecoder::doNextStep()
 
         avcodec_flush_buffers(m_codecContext.context());
         m_sessionCtx.offset = packet.loopOffset();
+        m_sessionCtx.nextAudioPts.reset();
     }
 
     decodePacket(packet);
@@ -199,8 +200,30 @@ void StreamDecoder::receiveAVFrames(bool flushPacket)
         if (m_trackType == TrackType::VideoStream)
             avFrame = copyFromHwPool(std::move(avFrame));
 
+        if (m_trackType == TrackType::AudioStream)
+            fillMissingAudioPts(*avFrame);
+
         onFrameFound({ m_sessionCtx.offset, std::move(avFrame), m_codecContext, id() });
     }
+}
+
+// Only the first frame of a multi-frame packet has a pts; extrapolate the rest like ffplay does.
+void StreamDecoder::fillMissingAudioPts(AVFrame &frame)
+{
+    if (frame.sample_rate <= 0)
+        return;
+
+    const AVRational sampleBase{ 1, frame.sample_rate };
+    const AVRational streamBase = m_codecContext.stream()->time_base;
+
+    const int64_t pts = frame.pts != AV_NOPTS_VALUE ? frame.pts : frame.best_effort_timestamp;
+    if (pts != AV_NOPTS_VALUE)
+        m_sessionCtx.nextAudioPts = av_rescale_q(pts, streamBase, sampleBase);
+    else if (m_sessionCtx.nextAudioPts)
+        frame.pts = av_rescale_q(*m_sessionCtx.nextAudioPts, sampleBase, streamBase);
+
+    if (m_sessionCtx.nextAudioPts)
+        *m_sessionCtx.nextAudioPts += frame.nb_samples;
 }
 
 void StreamDecoder::decodeSubtitle(const Packet &packet)
