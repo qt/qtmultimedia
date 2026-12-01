@@ -29,6 +29,7 @@
 namespace libcamera {
 class Camera;
 class CameraConfiguration;
+class FrameBuffer;
 class FrameBufferAllocator;
 class Request;
 } // namespace libcamera
@@ -108,6 +109,8 @@ private:
 
     std::unique_ptr<libcamera::CameraConfiguration> m_config;
     std::unique_ptr<libcamera::FrameBufferAllocator> m_allocator;
+    // Capture buffers from QDmaBufAllocator; m_allocator is used when this is empty.
+    std::vector<std::unique_ptr<libcamera::FrameBuffer>> m_qtAllocatedBuffers;
     std::vector<std::unique_ptr<libcamera::Request>> m_requests;
 
     int m_stride = 0;

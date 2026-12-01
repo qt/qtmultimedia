@@ -14,6 +14,10 @@
 #include <QtMultimedia/private/qcameradevice_p.h>
 #include <QtMultimedia/private/qmultimedia_ranges_p.h>
 #include <QtMultimedia/qcameradevice.h>
+#if QT_CONFIG(linux_dmabuf)
+#  include <QtMultimedia/private/qdmabufallocator_p.h>
+#  include <QtMultimedia/private/qdmabufsource_p.h>
+#endif
 
 #include <QtCore/qscopeguard.h>
 #include <QtCore/private/qsystemerror_p.h>
@@ -49,6 +53,60 @@ auto makeCameraError(const QString &errorString)
             errorString,
     });
 }
+
+#if QT_CONFIG(linux_dmabuf)
+// QT_FORCE_LIBCAMERA_FRAMEBUFFER_ALLOCATOR=1 captures into libcamera's FrameBufferAllocator buffers
+bool forceFrameBufferAllocator()
+{
+    static const bool force =
+            qEnvironmentVariableIntegerValue("QT_FORCE_LIBCAMERA_FRAMEBUFFER_ALLOCATOR").value_or(0)
+            != 0;
+    return force;
+}
+
+// Allocates the capture buffers with QDmaBufAllocator, rather than letting libcamera's
+// FrameBufferAllocator export the driver's own buffers. Formats without a zero-copy layout get one
+// plane that spans the whole buffer.
+q23::expected<std::vector<std::unique_ptr<FrameBuffer>>, QString>
+makeQtAllocatedBuffers(const StreamConfiguration &config, const QVideoFrameFormat &format)
+{
+    using namespace QtMultimediaPrivate;
+
+    if (config.frameSize == 0)
+        return q23::unexpected(u"The stream configuration has no frame size"_s);
+
+    const DmaBufLayout layout =
+            dmaBufLayoutForFormat(format.pixelFormat(), format.frameSize(), int(config.stride),
+                                  quint32(config.frameSize))
+                    .value_or(DmaBufLayout{
+                            DmaBufPlaneLayout{ 0, config.stride, qsizetype(config.frameSize) },
+                    });
+
+    auto allocator = QDmaBufAllocator::create();
+    if (!allocator)
+        return q23::unexpected(u"Cannot create DMA-BUF allocator: "_s + allocator.error());
+
+    std::vector<std::unique_ptr<FrameBuffer>> buffers;
+    buffers.reserve(config.bufferCount);
+    for (unsigned int i = 0; i < config.bufferCount; ++i) {
+        auto dmaBuf = allocator->allocate(qsizetype(config.frameSize));
+        if (!dmaBuf)
+            return q23::unexpected(u"Cannot allocate DMA-BUF: "_s + dmaBuf.error());
+
+        // SharedFD(const int &) duplicates the fd; the QDmaBuf closes the original.
+        const int dmaBufFd = dmaBuf->fd();
+        const SharedFD fd(dmaBufFd);
+        if (!fd.isValid())
+            return q23::unexpected(u"Cannot duplicate DMA-BUF fd"_s);
+
+        const auto planes = layout | views::transform([&](const DmaBufPlaneLayout &plane) {
+            return FrameBuffer::Plane{ fd, plane.offset, unsigned(plane.size) };
+        }) | ranges::to<std::vector>();
+        buffers.push_back(std::make_unique<FrameBuffer>(planes));
+    }
+    return buffers;
+}
+#endif
 
 } // namespace
 
@@ -258,23 +316,41 @@ QLibCameraCamera::StartCapturingResult QLibCameraCamera::startCapturing()
 
     Stream *stream = adjusted.stream();
 
-    m_allocator = std::make_unique<FrameBufferAllocator>(m_camera);
-    if (const int allocated = m_allocator->allocate(stream); allocated < 0) {
-        switch (allocated) {
-        case -EACCES:
-            return makeCameraError(u"Camera is not in a state where buffers can be allocated"_s);
-        case -EINVAL:
-            return makeCameraError(u"Camera stream is not part of the active configuration"_s);
-        case -EBUSY:
-            return makeCameraError(u"Capture buffers are already allocated"_s);
-        default:
-            return makeCameraError(u"Failed to allocate capture buffers: "_s
-                                   + QSystemError::stdString(-allocated));
+#if QT_CONFIG(linux_dmabuf)
+    if (frameFormat().pixelFormat() != QVideoFrameFormat::Format_Jpeg
+        && !forceFrameBufferAllocator()) {
+        auto buffers = makeQtAllocatedBuffers(adjusted, frameFormat());
+        if (buffers) {
+            m_qtAllocatedBuffers = std::move(*buffers);
+        } else {
+            qCWarning(lcLibCamera) << "Cannot allocate capture buffers with QDmaBufAllocator,"
+                                   << "falling back to FrameBufferAllocator:"
+                                   << buffers.error();
         }
     }
+#endif
+    if (m_qtAllocatedBuffers.empty()) {
+        m_allocator = std::make_unique<FrameBufferAllocator>(m_camera);
+        if (const int allocated = m_allocator->allocate(stream); allocated < 0) {
+            switch (allocated) {
+            case -EACCES:
+                return makeCameraError(
+                        u"Camera is not in a state where buffers can be allocated"_s);
+            case -EINVAL:
+                return makeCameraError(u"Camera stream is not part of the active configuration"_s);
+            case -EBUSY:
+                return makeCameraError(u"Capture buffers are already allocated"_s);
+            default:
+                return makeCameraError(u"Failed to allocate capture buffers: "_s
+                                       + QSystemError::stdString(-allocated));
+            }
+        }
+    }
+    const std::vector<std::unique_ptr<FrameBuffer>> &captureBuffers =
+            m_qtAllocatedBuffers.empty() ? m_allocator->buffers(stream) : m_qtAllocatedBuffers;
 
     m_requests.clear();
-    for (const std::unique_ptr<FrameBuffer> &buffer : m_allocator->buffers(stream)) {
+    for (const std::unique_ptr<FrameBuffer> &buffer : captureBuffers) {
         std::unique_ptr<Request> request = m_camera->createRequest();
         if (!request)
             return makeCameraError(u"Failed to create capture request"_s);
@@ -296,8 +372,12 @@ QLibCameraCamera::StartCapturingResult QLibCameraCamera::startCapturing()
 
     m_pendingControls = std::make_shared<QLibCameraPendingControls>();
 #if QT_CONFIG(linux_dmabuf)
+    // dmaBufFlushCpuWrites() cannot clean FrameBufferAllocator's buffers when the driver writes
+    // them with the CPU (UVC), so their EGLImages are not cached by default.
+    const bool cacheImages = !m_qtAllocatedBuffers.empty();
     m_dmaBufRegistry = QLibCameraDmaBufRegistry::create(m_camera, m_pendingControls, m_requests,
-                                                        stream, frameFormat(), m_stride);
+                                                        stream, frameFormat(), m_stride,
+                                                        cacheImages);
 #endif
 
     m_stream = std::make_unique<QLibCameraCameraStream>(m_camera, stream, m_stride, frameFormat(),
@@ -409,6 +489,7 @@ void QLibCameraCamera::stopCapturing()
     m_dmaBufRegistry.reset();
 #endif
     m_pendingControls.reset();
+    m_qtAllocatedBuffers.clear();
     if (m_allocator && stream) {
         const int freeResult = m_allocator->free(stream);
         switch (freeResult) {

@@ -56,12 +56,15 @@ public:
     static std::shared_ptr<QLibCameraDmaBufRegistry>
     create(std::shared_ptr<libcamera::Camera>, std::shared_ptr<QLibCameraPendingControls>,
            QSpan<const std::unique_ptr<libcamera::Request>>, libcamera::Stream *,
-           const QVideoFrameFormat &, int bytesPerLine);
+           const QVideoFrameFormat &, int bytesPerLine, bool cacheImages);
 
     std::shared_ptr<QDmaBufSlot> dmaBufFor(const libcamera::Request *request) const;
 
     // Plane placement shared by all buffers; nullopt for formats without a zero-copy layout.
     const std::optional<DmaBufLayout> &layout() const { return m_layout; }
+
+    // Default for isDmaBufImageCacheEnabled(): whether EGLImages of these buffers may be reused.
+    bool cacheImages() const { return m_cacheImages; }
 
     void recycleSlot(libcamera::Request *request) const;
 
@@ -74,12 +77,14 @@ private:
 
     QLibCameraDmaBufRegistry(std::shared_ptr<libcamera::Camera> camera,
                              std::shared_ptr<QLibCameraPendingControls> pendingControls,
-                             std::vector<Buffer> buffers, std::optional<DmaBufLayout> layout);
+                             std::vector<Buffer> buffers, std::optional<DmaBufLayout> layout,
+                             bool cacheImages);
 
     const std::shared_ptr<libcamera::Camera> m_camera;
     const std::shared_ptr<QLibCameraPendingControls> m_pendingControls;
     const std::vector<Buffer> m_buffers; // CHECK: Should this be a (flat)map for faster lookup?
     const std::optional<DmaBufLayout> m_layout;
+    const bool m_cacheImages;
 };
 
 #endif // QT_CONFIG(linux_dmabuf)
