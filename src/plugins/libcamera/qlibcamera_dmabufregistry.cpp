@@ -86,7 +86,8 @@ std::shared_ptr<QLibCameraDmaBufRegistry>
 QLibCameraDmaBufRegistry::create(std::shared_ptr<Camera> camera,
                                  std::shared_ptr<QLibCameraPendingControls> pendingControls,
                                  QSpan<const std::unique_ptr<libcamera::Request>> requests,
-                                 Stream *stream, const QVideoFrameFormat &format, int bytesPerLine)
+                                 Stream *stream, const QVideoFrameFormat &format, int bytesPerLine,
+                                 bool cacheImages)
 {
     using namespace QtMultimediaPrivate;
 
@@ -126,17 +127,19 @@ QLibCameraDmaBufRegistry::create(std::shared_ptr<Camera> camera,
     }
 
     return std::shared_ptr<QLibCameraDmaBufRegistry>(new QLibCameraDmaBufRegistry(
-            std::move(camera), std::move(pendingControls), std::move(buffers), std::move(layout)));
+            std::move(camera), std::move(pendingControls), std::move(buffers), std::move(layout),
+            cacheImages));
 }
 
 QLibCameraDmaBufRegistry::QLibCameraDmaBufRegistry(
         std::shared_ptr<Camera> camera, std::shared_ptr<QLibCameraPendingControls> pendingControls,
-        std::vector<Buffer> buffers, std::optional<DmaBufLayout> layout)
+        std::vector<Buffer> buffers, std::optional<DmaBufLayout> layout, bool cacheImages)
     : CaptureSlotRegistry(buffers.size(), kMinFreeBuffers),
       m_camera(std::move(camera)),
       m_pendingControls(std::move(pendingControls)),
       m_buffers(std::move(buffers)),
-      m_layout(std::move(layout))
+      m_layout(std::move(layout)),
+      m_cacheImages(cacheImages)
 {
 }
 
