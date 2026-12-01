@@ -26,16 +26,26 @@ namespace QtMultimediaPrivate {
 
 Q_STATIC_LOGGING_CATEGORY(qLcDmaBufSupport, "qt.multimedia.dmabufsupport");
 
+static void dmaBufSync(int fd, uint64_t flags)
+{
+    dma_buf_sync sync = {
+        .flags = flags,
+    };
+    if (qt_safe_ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) < 0)
+        qCDebug(qLcDmaBufSupport) << "DMA_BUF_IOCTL_SYNC failed" << qt_error_string(errno);
+}
+
 void dmaBufSyncRead(int fd, DmaBufCpuAccess access)
 {
     const uint64_t startOrEnd =
             access == DmaBufCpuAccess::Begin ? DMA_BUF_SYNC_START : DMA_BUF_SYNC_END;
+    dmaBufSync(fd, startOrEnd | DMA_BUF_SYNC_READ);
+}
 
-    dma_buf_sync sync = {
-        .flags = startOrEnd | DMA_BUF_SYNC_READ,
-    };
-    if (qt_safe_ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) < 0)
-        qCDebug(qLcDmaBufSupport) << "DMA_BUF_IOCTL_SYNC failed" << qt_error_string(errno);
+void dmaBufFlushCpuWrites(int fd)
+{
+    dmaBufSync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+    dmaBufSync(fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
 }
 
 std::optional<QByteArray> copyDmaBufData(int fd, off_t offset, size_t size, size_t bufferSize)

@@ -42,6 +42,11 @@ enum class DmaBufCpuAccess : uint8_t {
 
 Q_MULTIMEDIA_EXPORT void dmaBufSyncRead(int fd, DmaBufCpuAccess access);
 
+// Flushes CPU writes for devices that do not snoop the CPU caches, using DMA_BUF_IOCTL_SYNC
+// START|WRITE and END|WRITE. Exporters with CPU-access hooks (dma-heap, udmabuf) clean the caches
+// on END. Others (videobuf2-vmalloc) do not, and on x86 the sync does no cache maintenance.
+Q_MULTIMEDIA_EXPORT void dmaBufFlushCpuWrites(int fd);
+
 // Copies bytes [offset, offset + size) of a DMA-BUF, validating the range against the
 // size of the DMA-BUF.
 Q_MULTIMEDIA_EXPORT std::optional<QByteArray> copyDmaBufData(int fd, off_t offset, size_t size);
