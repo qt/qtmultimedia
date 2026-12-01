@@ -22,6 +22,8 @@
 
 #include <QtCore/qqueue.h>
 
+#include <optional>
+
 QT_BEGIN_NAMESPACE
 
 namespace QFFmpeg {
@@ -73,6 +75,8 @@ private:
 
     void receiveAVFrames(bool flushPacket = false);
 
+    void fillMissingAudioPts(AVFrame &frame);
+
 private:
     CodecContext m_codecContext;
 
@@ -84,6 +88,7 @@ private:
         qint32 pendingFramesCount = 0;
         LoopOffset offset = {};
         QQueue<Packet> packets = {};
+        std::optional<qint64> nextAudioPts = {}; // in {1, sample_rate} units
     };
 
     SessionContext m_sessionCtx;

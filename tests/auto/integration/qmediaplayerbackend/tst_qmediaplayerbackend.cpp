@@ -152,6 +152,7 @@ private slots:
     void play_doesNothing_whenMediaIsNotLoaded();
     void play_setsPlaybackStateAndMediaStatus_whenValidFileIsLoaded();
     void play_startsPlaybackAndChangesPosition_whenValidFileIsLoaded();
+    void play_reportsContinuousPosition_whenAudioFramesHaveNoTimestamps();
     void play_doesNotEnterMediaLoadingState_whenResumingPlayingAfterStop();
     void playAndSetSource_emitsExpectedSignalsAndStopsPlayback_whenSetSourceWasCalledWithEmptyUrl();
     void play_createsFramesWithExpectedContentAndIncreasingFrameTime_whenPlayingRtspMediaStream();
@@ -287,6 +288,7 @@ private:
     // one second local wav file
     MaybeUrl m_localWavFile{ q23::unexpect };
     MaybeUrl m_localWavFile2{ q23::unexpect };
+    MaybeUrl m_localApeFile{ q23::unexpect };
     MaybeUrl m_localVideoFile{ q23::unexpect };
     MaybeUrl m_localVideoFile2{ q23::unexpect };
     MaybeUrl m_localVideoFile1Sec{ q23::unexpect };
@@ -398,6 +400,7 @@ void tst_QMediaPlayerBackend::initTestCase()
 
     m_localWavFile = m_mediaSelector.select("qrc:/testdata/test.wav");
     m_localWavFile2 = m_mediaSelector.select("qrc:/testdata/_test.wav");
+    m_localApeFile = m_mediaSelector.select("qrc:/testdata/sine_5s.ape");
 
     m_localVideoFile =
             m_mediaSelector.select("qrc:/testdata/colors.mp4", "qrc:/testdata/colors.ogv");
@@ -1529,6 +1532,27 @@ void tst_QMediaPlayerBackend::play_startsPlaybackAndChangesPosition_whenValidFil
     QTRY_VERIFY(!m_fixture->durationChanged.empty());
     QTRY_VERIFY(!m_fixture->positionChanged.empty());
     QTRY_VERIFY(m_fixture->positionChanged.last()[0].value<qint64>() > 100);
+}
+
+void tst_QMediaPlayerBackend::play_reportsContinuousPosition_whenAudioFramesHaveNoTimestamps()
+{
+    // Monkey's Audio file: a packet decodes into many frames, only the first has a PTS
+    CHECK_SELECTED_URL(m_localApeFile);
+
+    m_fixture->player.setSource(*m_localApeFile);
+    m_fixture->player.play();
+
+    QTRY_COMPARE_WITH_TIMEOUT(m_fixture->player.mediaStatus(), QMediaPlayer::EndOfMedia, 15s);
+
+    // One APE packet is ~1.67 s long; a stalled position jumps by whole packets
+    constexpr std::chrono::milliseconds maxPositionStep = 500ms;
+    std::chrono::milliseconds previousPosition = 0ms;
+    for (const auto &arguments : std::as_const(m_fixture->positionChanged)) {
+        const std::chrono::milliseconds position{ arguments.front().value<qint64>() };
+        QCOMPARE_GE(position, previousPosition);
+        QCOMPARE_LE(position - previousPosition, maxPositionStep);
+        previousPosition = position;
+    }
 }
 
 void tst_QMediaPlayerBackend::play_doesNotEnterMediaLoadingState_whenResumingPlayingAfterStop()
