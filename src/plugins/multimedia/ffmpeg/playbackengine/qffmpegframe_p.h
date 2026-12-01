@@ -45,23 +45,19 @@ struct Frame
                 startTime = codecContext.toTrackPosition(
                         AVStreamPosition(frame->best_effort_timestamp));
 
-            if (auto frameDuration = getAVFrameDuration(*frame)) {
+            if (codecContext.context()->codec_type == AVMEDIA_TYPE_AUDIO) {
+                // The packet duration covers all frames decoded from it, so count samples
+                if (frame->sample_rate)
+                    duration = TrackDuration(1000000LL * frame->nb_samples / frame->sample_rate);
+                else
+                    duration = TrackDuration(0); // Fallback
+            } else if (auto frameDuration = getAVFrameDuration(*frame)) {
                 duration = codecContext.toTrackDuration(AVStreamDuration(frameDuration));
             } else {
-                // Estimate frame duration for audio stream
-                if (codecContext.context()->codec_type == AVMEDIA_TYPE_AUDIO) {
-                    if (frame->sample_rate)
-                        duration = TrackDuration(qint64(1000000) * frame->nb_samples
-                                                 / frame->sample_rate);
-                    else
-                        duration = TrackDuration(0); // Fallback
-                } else {
-                    // Estimate frame duration for video stream
-                    const auto &avgFrameRate = codecContext.stream()->avg_frame_rate;
-                    duration = TrackDuration(
-                            mul(qint64(1000000), { avgFrameRate.den, avgFrameRate.num })
-                                    .value_or(0));
-                }
+                // Estimate frame duration for video stream
+                const auto &avgFrameRate = codecContext.stream()->avg_frame_rate;
+                duration = TrackDuration(
+                        mul(qint64(1000000), { avgFrameRate.den, avgFrameRate.num }).value_or(0));
             }
         }
         Data(const LoopOffset &offset, const QString &text, TrackPosition pts,

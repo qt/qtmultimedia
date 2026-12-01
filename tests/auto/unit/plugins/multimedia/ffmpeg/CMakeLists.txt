@@ -7,6 +7,7 @@ add_subdirectory(qffmpegencoderthread)
 add_subdirectory(qffmpegmath)
 add_subdirectory(qffmpegvideoencoderutils)
 add_subdirectory(qffmpegsubtitledecoder)
+add_subdirectory(qffmpegstreamdecoder)
 add_subdirectory(tst_ffmpeg_utils)
 
 if(APPLE)
