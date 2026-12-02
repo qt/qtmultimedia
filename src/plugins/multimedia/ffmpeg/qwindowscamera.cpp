@@ -186,10 +186,7 @@ public:
     static std::unique_ptr<ActiveCamera> create(QWindowsCamera &wc, const QCameraDevice &device, const QCameraFormat &format)
     {
         QWindowsMediaFoundation *wmf = QWindowsMediaFoundation::instance();
-        if (!wmf) {
-            qWarning() << "Windows Media Foundation is not available; cannot open camera";
-            return {};
-        }
+        Q_ASSERT(wmf);
 
         auto ac = std::unique_ptr<ActiveCamera>(new ActiveCamera(wc, *wmf));
         ac->m_source = createCameraSource(*wmf, QString::fromUtf8(device.id()));
