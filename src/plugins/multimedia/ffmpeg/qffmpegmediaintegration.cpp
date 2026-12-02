@@ -24,6 +24,7 @@
 #endif
 
 #ifdef Q_OS_WINDOWS
+#  include <QtMultimedia/private/qwindowsmediafoundation_p.h>
 #  include <QtMultimedia/private/qwindowsresampler_p.h>
 #  include <QtMultimedia/private/qwindowsvideodevices_p.h>
 #  include "qwindowscamera_p.h"
@@ -438,6 +439,8 @@ QPlatformVideoDevices *QFFmpegMediaIntegration::createVideoDevices()
         *this,
         &QFFmpeg::isCVFormatSupported).release();
 #elif defined(Q_OS_WINDOWS)
+    if (!QWindowsMediaFoundation::instance())
+        return nullptr;
     return new QWindowsVideoDevices(this);
 #elif defined(Q_OS_LINUX)
     auto backend = selectedCameraBackend();
