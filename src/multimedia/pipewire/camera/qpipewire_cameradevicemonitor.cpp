@@ -57,16 +57,16 @@ std::optional<ObjectId> QCameraDeviceMonitor::findCameraNode(QByteArrayView devi
     return std::nullopt;
 }
 
-QtPipeWire::DmaBufStrategy QCameraDeviceMonitor::dmaBufStrategy(QByteArrayView deviceId) const
+ImplicitDmaBufLayout QCameraDeviceMonitor::implicitDmaBufLayout(QByteArrayView deviceId) const
 {
     std::lock_guard guard{ m_mutex };
 
     for (const auto &[id, node] : m_nodes) {
         if (cameraDeviceId(node.properties) == deviceId)
-            return QtPipeWire::dmaBufStrategy(node.deviceProperties);
+            return QtPipeWire::implicitDmaBufLayout(node.deviceProperties);
     }
 
-    return QtPipeWire::DmaBufStrategy::None;
+    return ImplicitDmaBufLayout::Unknown;
 }
 
 std::optional<QByteArray> QCameraDeviceMonitor::findTargetObject(QByteArrayView deviceId) const

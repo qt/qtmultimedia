@@ -45,10 +45,6 @@
 #  define QT_PIPEWIRE_HAS_DMABUF 0
 #endif
 
-#if QT_PIPEWIRE_HAS_DMABUF
-#  include <QtMultimedia/private/qdmabufallocator_p.h>
-#endif
-
 QT_BEGIN_NAMESPACE
 
 namespace QtMultimediaPrivate {
@@ -60,7 +56,6 @@ namespace QtPipeWire {
 using BufferDataTypes = std::bitset<SPA_DATA_DmaBuf + 1>;
 
 #if QT_PIPEWIRE_HAS_DMABUF
-class DmaBufBufferRegistry;
 class NodeDmaBufRegistry;
 
 // A DMA-BUF the camera node allocated, with a duplicate of its fd that outlives the buffer.
@@ -84,7 +79,7 @@ public:
         QVideoFrameFormat::PixelFormat pixelFormat;
         QSize size;
         qreal frameRate;
-        DmaBufStrategy dmaBufStrategy;
+        ImplicitDmaBufLayout implicitDmaBufLayout;
     };
 
     QPipeWireVideoStream(QPipeWireStreamContext &, VideoStreamConfig);
@@ -111,9 +106,6 @@ private:
     void confirmDmaBufModifier(spa_video_format, spa_rectangle);
 
     void onAddBuffer(pw_buffer *buffer) override;
-    void allocateDmaBufBuffers(QSize size, QVideoFrameFormat::PixelFormat pixelFormat);
-    bool emitDmaBufFrame(pw_buffer *buffer, const QVideoFrameFormat &frameFormat);
-    void addNodeDmaBuf(pw_buffer *buffer);
     void onRemoveBuffer(pw_buffer *buffer) override;
     bool emitNodeDmaBufFrame(pw_buffer *buffer, const QVideoFrameFormat &frameFormat);
 #endif
@@ -124,7 +116,7 @@ private:
     const QVideoFrameFormat::PixelFormat m_requestedPixelFormat;
     const QSize m_requestedSize;
     const qreal m_requestedFrameRate;
-    const DmaBufStrategy m_dmaBufStrategy;
+    const ImplicitDmaBufLayout m_implicitDmaBufLayout;
 
     mutable QMutex m_formatMutex;
     QVideoFrameFormat m_frameFormat;
@@ -138,10 +130,6 @@ private:
     std::optional<std::chrono::microseconds> m_firstFrameTime;
 
 #if QT_PIPEWIRE_HAS_DMABUF
-    // Set when the stream allocates its DMA-BUF buffers itself, so they outlive the stream.
-    std::optional<QtMultimediaPrivate::QDmaBufAllocator> m_dmaBufAllocator;
-    std::shared_ptr<DmaBufBufferRegistry> m_bufferRegistry;
-
     // DMA-BUFs that the camera node allocated, bound by PipeWire while the stream is connected.
     std::vector<NodeDmaBuf> m_nodeDmaBufs;
     std::shared_ptr<NodeDmaBufRegistry> m_nodeRegistry;

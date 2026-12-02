@@ -44,6 +44,9 @@ private slots:
 
     void cameraPosition_data();
     void cameraPosition();
+
+    void implicitDmaBufLayout_data();
+    void implicitDmaBufLayout();
 };
 
 void tst_QPipeWireCameraNode::isCameraNode_data()
@@ -219,6 +222,28 @@ void tst_QPipeWireCameraNode::cameraPosition()
     QFETCH(const QCameraDevice::Position, expected);
 
     QCOMPARE(QtPipeWire::cameraPosition(properties), expected);
+}
+
+void tst_QPipeWireCameraNode::implicitDmaBufLayout_data()
+{
+    QTest::addColumn<PwPropertyDict>("deviceProperties");
+    QTest::addColumn<ImplicitDmaBufLayout>("expected");
+
+    QTest::newRow("v4l2") << PwPropertyDict{ { "device.api", "v4l2" } }
+                          << ImplicitDmaBufLayout::Linear;
+    QTest::newRow("libcamera") << PwPropertyDict{ { "device.api", "libcamera" } }
+                               << ImplicitDmaBufLayout::Linear;
+    QTest::newRow("unknown device.api") << PwPropertyDict{ { "device.api", "something-new" } }
+                                        << ImplicitDmaBufLayout::Unknown;
+    QTest::newRow("no device") << PwPropertyDict{} << ImplicitDmaBufLayout::Unknown;
+}
+
+void tst_QPipeWireCameraNode::implicitDmaBufLayout()
+{
+    QFETCH(const PwPropertyDict, deviceProperties);
+    QFETCH(const ImplicitDmaBufLayout, expected);
+
+    QCOMPARE(QtPipeWire::implicitDmaBufLayout(deviceProperties), expected);
 }
 
 QTEST_GUILESS_MAIN(tst_QPipeWireCameraNode)
