@@ -52,7 +52,7 @@ public:
     QList<QCameraDevice> cameraDevices();
     std::optional<ObjectId> findCameraNode(QByteArrayView deviceId) const;
 
-    QtPipeWire::DmaBufStrategy dmaBufStrategy(QByteArrayView deviceId) const;
+    ImplicitDmaBufLayout implicitDmaBufLayout(QByteArrayView deviceId) const;
 
     // FIXME: improve type safety!
     std::optional<QByteArray> findTargetObject(QByteArrayView deviceId) const;

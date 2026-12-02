@@ -49,14 +49,11 @@ bool isCameraNode(const PwPropertyDict &nodeProperties)
     return deviceApi == "v4l2"sv || deviceApi == "libcamera"sv;
 }
 
-DmaBufStrategy dmaBufStrategy(const PwPropertyDict &deviceProperties)
+ImplicitDmaBufLayout implicitDmaBufLayout(const PwPropertyDict &deviceProperties)
 {
     const std::optional<std::string_view> deviceApi = getDeviceApi(deviceProperties);
-    if (deviceApi == "v4l2"sv)
-        return DmaBufStrategy::ClientAllocated;
-    if (deviceApi == "libcamera"sv)
-        return DmaBufStrategy::NodeAllocated;
-    return DmaBufStrategy::None;
+    return deviceApi == "v4l2"sv || deviceApi == "libcamera"sv ? ImplicitDmaBufLayout::Linear
+                                                               : ImplicitDmaBufLayout::Unknown;
 }
 
 QByteArray cameraDeviceId(const PwPropertyDict &nodeProperties)

@@ -146,8 +146,9 @@ bool QPipeWireCamera::startStream()
                     .pixelFormat = m_cameraFormat.pixelFormat(),
                     .size = m_cameraFormat.resolution(),
                     .frameRate = m_cameraFormat.maxFrameRate(),
-                    .dmaBufStrategy = QCameraContextManager::deviceMonitor().dmaBufStrategy(
-                            m_cameraDevice.id()),
+                    .implicitDmaBufLayout =
+                            QCameraContextManager::deviceMonitor().implicitDmaBufLayout(
+                                    m_cameraDevice.id()),
             });
 
     connect(m_stream.get(), &QPipeWireVideoStream::newVideoFrame, this,
