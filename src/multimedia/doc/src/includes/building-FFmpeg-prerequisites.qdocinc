@@ -8,7 +8,7 @@
     \list
         \li Microsoft Visual Studio compiler (MSVC) or MinGW-w64.
         \li \l{https://www.msys2.org/}{MSYS2}.
-        \li MSYS packages (make, yasm).
+        \li MSYS packages (make, nasm).
     \endlist
 
     \include building-FFmpeg-prerequisites.qdocinc {windows-compiler}
@@ -24,7 +24,7 @@
 
     \list
         \li \l{https://brew.sh/}{Homebrew}.
-        \li Homebrew packages (yasm).
+        \li Homebrew packages (nasm).
     \endlist
 
     \include building-FFmpeg-prerequisites.qdocinc {macos-homebrew}
@@ -36,7 +36,7 @@
     \include building-FFmpeg-prerequisites.qdocinc {common-header}
 
     \list
-        \li Yasm.
+        \li Nasm.
         \li Developer packages for your chosen security backend (see below).
     \endlist
 
@@ -52,7 +52,7 @@
     \list
         \li MinGW-w64 compiler.
         \li \l{https://www.msys2.org/}{MSYS2}.
-        \li MSYS packages (make, yasm).
+        \li MSYS packages (make, nasm).
     \endlist
 
     \include building-FFmpeg-prerequisites.qdocinc {android-sdk}
@@ -70,7 +70,7 @@
 
     \list
         \li \l{https://brew.sh/}{Homebrew}.
-        \li Homebrew packages (yasm).
+        \li Homebrew packages (nasm).
     \endlist
 
     \include building-FFmpeg-prerequisites.qdocinc {android-sdk}
@@ -85,7 +85,7 @@
     \include building-FFmpeg-prerequisites.qdocinc {common-header}
 
     \list
-        \li Yasm.
+        \li Nasm.
         \li Developer packages for your chosen security backend (see below).
     \endlist
 
@@ -147,7 +147,7 @@
     and use it to install the necessary libraries.
 
     \badcode
-        pacman -S --noconfirm make yasm diffutils
+        pacman -S --noconfirm make nasm diffutils
     \endcode
 
     Before building FFmpeg, MSYS2 must have a compiler in its \c PATH. This is done
@@ -220,10 +220,10 @@
 
     \section2 Installing Homebrew packages
 
-    To install Homebrew package Yasm, run:
+    To install Homebrew package Nasm, run:
 
     \badcode
-        brew install yasm
+        brew install nasm
     \endcode
 
 //! [macos-homebrew]
@@ -232,10 +232,10 @@
 
     \section2 Installing packages
 
-    To install the required packages (including Yasm for FFmpeg), run:
+    To install the required packages (including Nasm for FFmpeg), run:
 
     \badcode
-        apt-get install yasm
+        apt-get install nasm
     \endcode
 
 //! [linux-packages]
