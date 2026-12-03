@@ -30,6 +30,19 @@ class QtMultimediaPrivateQmlHelper : public QObject
     // should be ignored.
     Q_PROPERTY(bool backendOverriddenByEnvironment READ backendOverriddenByEnvironment CONSTANT)
 
+    // The camera backends the media backend can choose between, e.g. V4L2 and PipeWire with
+    // FFmpeg on Linux. Empty if it offers no choice.
+    Q_PROPERTY(QStringList knownCameraBackends READ knownCameraBackends CONSTANT)
+    // Empty if the media backend offers no choice, or the requested camera backend is unknown.
+    Q_PROPERTY(QString cameraBackendName READ cameraBackendName CONSTANT)
+    // The camera backend to use on the next launch. Empty means default.
+    Q_PROPERTY(QString preferredCameraBackend READ preferredCameraBackend
+        NOTIFY preferredCameraBackendChanged)
+    // True if QT_CAMERA_BACKEND or --camera-backend was set, in which case the saved preference
+    // is ignored.
+    Q_PROPERTY(bool cameraBackendOverriddenByEnvironment
+        READ cameraBackendOverriddenByEnvironment CONSTANT)
+
     // Applied on the next launch. Empty means default.
     Q_PROPERTY(QStringList availableGraphicsApis READ availableGraphicsApis CONSTANT)
     Q_PROPERTY(QString preferredGraphicsApi READ preferredGraphicsApi NOTIFY preferredGraphicsApiChanged)
@@ -44,6 +57,14 @@ public:
 
     // Persists the chosen backend for the next launch. An empty string clears the preference.
     Q_INVOKABLE void setPreferredBackend(const QString &backend);
+
+    [[nodiscard]] static QStringList knownCameraBackends();
+    [[nodiscard]] static QString cameraBackendName();
+    [[nodiscard]] QString preferredCameraBackend() const;
+    [[nodiscard]] bool cameraBackendOverriddenByEnvironment() const;
+
+    // An empty string clears the preference.
+    Q_INVOKABLE void setPreferredCameraBackend(const QString &backend);
 
     [[nodiscard]] QStringList availableGraphicsApis() const;
     [[nodiscard]] QString preferredGraphicsApi() const;
@@ -79,6 +100,7 @@ public:
     // Requested on the command line. These take precedence over the environment variables and
     // the saved preferences.
     static void setRequestedMediaBackend(const QString &backend);
+    static void setRequestedCameraBackend(const QString &backend);
     static void setRequestedGraphicsApi(const QString &api);
     [[nodiscard]] static std::optional<QString> requestedGraphicsApi();
 
@@ -86,18 +108,22 @@ public:
     // window is created. Environment variables take precedence over the saved preferences.
     static void applyPreferredBackends();
 
-    // Loads the media backend if one was requested on the command line, and returns an error
-    // if it is not exactly the requested one.
+    // Loads the media backend if a media or camera backend was requested on the command line,
+    // and returns an error if it is not exactly the requested one, or the requested camera
+    // backend is unavailable.
     [[nodiscard]] static std::optional<QString> verifyRequestedBackends();
 
 signals:
     void preferredBackendChanged();
+    void preferredCameraBackendChanged();
     void preferredGraphicsApiChanged();
 
 private:
     static bool s_environmentOverrideActive;
+    static bool s_cameraBackendOverriddenByEnvironment;
     static bool s_graphicsApiOverriddenByEnvironment;
     static std::optional<QString> s_requestedMediaBackend;
+    static std::optional<QString> s_requestedCameraBackend;
     static std::optional<QString> s_requestedGraphicsApi;
 };
 
