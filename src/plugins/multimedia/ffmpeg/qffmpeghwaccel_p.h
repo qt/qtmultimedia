@@ -36,8 +36,6 @@ namespace QFFmpeg {
 AVPixelFormat getFormat(AVCodecContext *s, const AVPixelFormat *fmt);
 
 class HWAccel;
-
-class HWAccel;
 using HWAccelUPtr = std::unique_ptr<HWAccel>;
 
 /**
