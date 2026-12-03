@@ -46,7 +46,7 @@ class Q_MULTIMEDIA_EXPORT QMediaEncoderSettings
     int m_audioChannels = -1;
 
     QSize m_videoResolution = QSize(-1, -1);
-    int m_videoFrameRate = -1;
+    qreal m_videoFrameRate = -1;
     int m_videoBitRate = -1;
 public:
 
