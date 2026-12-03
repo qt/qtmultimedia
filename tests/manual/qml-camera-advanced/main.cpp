@@ -21,6 +21,7 @@ namespace {
 struct CommandLineArguments
 {
     std::optional<QString> mediaBackend;
+    std::optional<QString> cameraBackend;
     std::optional<QString> graphicsApi;
     std::optional<QString> camera;
     std::optional<QString> cameraFormat;
@@ -43,6 +44,12 @@ struct CommandLineArguments
         u"media-backend"_s,
         u"Media backend to use, one of: %1."_s.arg(
             QPlatformMediaIntegration::availableBackends().join(u", ")),
+        u"backend"_s,
+    };
+    QCommandLineOption cameraBackendOption{
+        u"camera-backend"_s,
+        u"Camera backend to use, e.g. v4l2, pipewire or libcamera with FFmpeg on Linux. The app "
+        "exits with code 1 if it is unknown or unavailable."_s,
         u"backend"_s,
     };
     QCommandLineOption graphicsApiOption{
@@ -81,6 +88,7 @@ struct CommandLineArguments
     };
     parser.addOptions({
         mediaBackendOption,
+        cameraBackendOption,
         graphicsApiOption,
         cameraOption,
         cameraFormatOption,
@@ -108,6 +116,10 @@ struct CommandLineArguments
                 QPlatformMediaIntegration::availableBackends().join(u", ")));
         }
     }
+    // The camera backends are only known once the media backend is loaded, so they are
+    // verified after that.
+    if (parser.isSet(cameraBackendOption))
+        arguments.cameraBackend = parser.value(cameraBackendOption);
     if (parser.isSet(graphicsApiOption)) {
         QString value = parser.value(graphicsApiOption);
         arguments.graphicsApi = QtMultimediaPrivateQmlHelper::canonicalGraphicsApi(value);
@@ -211,6 +223,8 @@ int main(int argc, char *argv[])
 
     if (arguments->mediaBackend)
         QtMultimediaPrivateQmlHelper::setRequestedMediaBackend(*arguments->mediaBackend);
+    if (arguments->cameraBackend)
+        QtMultimediaPrivateQmlHelper::setRequestedCameraBackend(*arguments->cameraBackend);
     if (arguments->graphicsApi)
         QtMultimediaPrivateQmlHelper::setRequestedGraphicsApi(*arguments->graphicsApi);
     if (arguments->camera)

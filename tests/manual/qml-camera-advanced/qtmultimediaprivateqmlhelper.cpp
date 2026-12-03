@@ -102,6 +102,17 @@ QString transferFunctionName(QCameraFormatPrivate::TransferFunction transferFunc
     return settings.value(preferredBackendKey()).toString();
 }
 
+[[nodiscard]] QString preferredCameraBackendKey()
+{
+    return u"preferredCameraBackend"_s;
+}
+
+[[nodiscard]] QString savedPreferredCameraBackend()
+{
+    QSettings settings;
+    return settings.value(preferredCameraBackendKey()).toString();
+}
+
 [[nodiscard]] QString preferredGraphicsApiKey()
 {
     return u"preferredGraphicsApi"_s;
@@ -161,8 +172,10 @@ constexpr std::array graphicsApis = {
 } // anonymous namespace
 
 bool QtMultimediaPrivateQmlHelper::s_environmentOverrideActive = false;
+bool QtMultimediaPrivateQmlHelper::s_cameraBackendOverriddenByEnvironment = false;
 bool QtMultimediaPrivateQmlHelper::s_graphicsApiOverriddenByEnvironment = false;
 std::optional<QString> QtMultimediaPrivateQmlHelper::s_requestedMediaBackend;
+std::optional<QString> QtMultimediaPrivateQmlHelper::s_requestedCameraBackend;
 std::optional<QString> QtMultimediaPrivateQmlHelper::s_requestedGraphicsApi;
 
 QString QtMultimediaPrivateQmlHelper::mediaBackendName() const
@@ -190,6 +203,42 @@ void QtMultimediaPrivateQmlHelper::setPreferredBackend(const QString &backend)
     QSettings settings;
     settings.setValue(preferredBackendKey(), backend);
     emit preferredBackendChanged();
+}
+
+QStringList QtMultimediaPrivateQmlHelper::knownCameraBackends()
+{
+    QStringList names;
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    for (const QByteArray &backend : QPlatformMediaIntegration::instance()->knownCameraBackends())
+        names.append(QString::fromLatin1(backend));
+#endif
+    return names;
+}
+
+QString QtMultimediaPrivateQmlHelper::cameraBackendName()
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    return QString::fromLatin1(QPlatformMediaIntegration::instance()->cameraBackend());
+#else
+    return {};
+#endif
+}
+
+QString QtMultimediaPrivateQmlHelper::preferredCameraBackend() const
+{
+    return savedPreferredCameraBackend();
+}
+
+bool QtMultimediaPrivateQmlHelper::cameraBackendOverriddenByEnvironment() const
+{
+    return s_cameraBackendOverriddenByEnvironment;
+}
+
+void QtMultimediaPrivateQmlHelper::setPreferredCameraBackend(const QString &backend)
+{
+    QSettings settings;
+    settings.setValue(preferredCameraBackendKey(), backend);
+    emit preferredCameraBackendChanged();
 }
 
 QStringList QtMultimediaPrivateQmlHelper::availableGraphicsApis() const
@@ -306,6 +355,11 @@ void QtMultimediaPrivateQmlHelper::setRequestedMediaBackend(const QString &backe
     s_requestedMediaBackend = backend;
 }
 
+void QtMultimediaPrivateQmlHelper::setRequestedCameraBackend(const QString &backend)
+{
+    s_requestedCameraBackend = backend;
+}
+
 void QtMultimediaPrivateQmlHelper::setRequestedGraphicsApi(const QString &api)
 {
     s_requestedGraphicsApi = api;
@@ -328,6 +382,18 @@ void QtMultimediaPrivateQmlHelper::applyPreferredBackends()
             QPlatformMediaIntegration::setBackend(saved);
     }
 
+    s_cameraBackendOverriddenByEnvironment =
+        s_requestedCameraBackend || !qEnvironmentVariableIsEmpty("QT_CAMERA_BACKEND");
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (s_requestedCameraBackend) {
+        QPlatformMediaIntegration::setCameraBackend(s_requestedCameraBackend->toLatin1());
+    } else if (!s_cameraBackendOverriddenByEnvironment) {
+        const QString saved = savedPreferredCameraBackend();
+        if (!saved.isEmpty())
+            QPlatformMediaIntegration::setCameraBackend(saved.toLatin1());
+    }
+#endif
+
     s_graphicsApiOverriddenByEnvironment = s_requestedGraphicsApi
         || qEnvironmentVariableIsSet("QSG_RHI_BACKEND")
         || qEnvironmentVariableIsSet("QT_QUICK_BACKEND")
@@ -347,15 +413,34 @@ void QtMultimediaPrivateQmlHelper::applyPreferredBackends()
 
 std::optional<QString> QtMultimediaPrivateQmlHelper::verifyRequestedBackends()
 {
-    if (!s_requestedMediaBackend)
+    if (!s_requestedMediaBackend && !s_requestedCameraBackend)
         return std::nullopt;
 
     QPlatformMediaIntegration *integration = QPlatformMediaIntegration::instance();
     QString mediaBackend = QString(integration->name());
-    if (mediaBackend.compare(*s_requestedMediaBackend, Qt::CaseInsensitive) != 0) {
+    if (s_requestedMediaBackend
+        && mediaBackend.compare(*s_requestedMediaBackend, Qt::CaseInsensitive) != 0) {
         return u"Requested media backend \"%1\" but got \"%2\"."_s.arg(
             *s_requestedMediaBackend,
             mediaBackend);
+    }
+
+    if (s_requestedCameraBackend) {
+        const QStringList known = knownCameraBackends();
+        if (known.isEmpty()) {
+            return u"The media backend \"%1\" offers no choice of camera backend."_s.arg(
+                mediaBackend);
+        }
+        if (!known.contains(*s_requestedCameraBackend, Qt::CaseInsensitive)) {
+            return u"Unknown camera backend \"%1\". Known: %2."_s.arg(
+                *s_requestedCameraBackend,
+                known.join(u", "));
+        }
+        if (cameraBackendName().compare(*s_requestedCameraBackend, Qt::CaseInsensitive) != 0
+            || !integration->videoDevices()) {
+            return u"Camera backend \"%1\" is not available on this system."_s.arg(
+                *s_requestedCameraBackend);
+        }
     }
     return std::nullopt;
 }

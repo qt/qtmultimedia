@@ -87,6 +87,73 @@ ColumnLayout {
     GroupBox {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
+        title: "Camera backend"
+        visible: QtMultimediaPrivate.knownCameraBackends.length > 0
+
+        ColumnLayout {
+            anchors.fill: parent
+
+            GridLayout {
+                columns: 2
+                columnSpacing: 12
+
+                Label {
+                    text: "Current"
+                    opacity: 0.7
+                }
+                Label {
+                    text: QtMultimediaPrivate.cameraBackendName !== ""
+                        ? QtMultimediaPrivate.cameraBackendName
+                        : "None"
+                    font.bold: true
+                }
+
+                Label {
+                    text: "Preferred"
+                    opacity: 0.7
+                }
+                ComboBox {
+                    id: cameraBackendComboBox
+
+                    model: ["Default"].concat(QtMultimediaPrivate.knownCameraBackends)
+                    enabled: !QtMultimediaPrivate.cameraBackendOverriddenByEnvironment
+                    currentIndex: count > 0
+                        ? Math.max(0, model.indexOf(QtMultimediaPrivate.preferredCameraBackend))
+                        : -1
+                    onActivated: (index) => {
+                        QtMultimediaPrivate.setPreferredCameraBackend(
+                            index === 0 ? "" : model[index])
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.WordWrap
+                color: "orange"
+                text: "Restart the application for the camera backend change to take effect."
+                visible: !QtMultimediaPrivate.cameraBackendOverriddenByEnvironment
+                    && QtMultimediaPrivate.preferredCameraBackend !== ""
+                    && QtMultimediaPrivate.preferredCameraBackend
+                        !== QtMultimediaPrivate.cameraBackendName
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.WordWrap
+                color: "red"
+                text: "QT_CAMERA_BACKEND is set in the environment, or --camera-backend on the "
+                    + "command line; the selection above is ignored."
+                visible: QtMultimediaPrivate.cameraBackendOverriddenByEnvironment
+            }
+        }
+    }
+
+    GroupBox {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
         title: "Qt Quick graphics API (RHI)"
 
         ColumnLayout {
