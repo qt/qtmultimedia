@@ -24,6 +24,7 @@
 #include <QtMultimedia/private/qplatformimagecapture_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 #include <QtGui/qimagereader.h>
+#include <QtGui/qimagewriter.h>
 #include <QtCore/qelapsedtimer.h>
 #include <QtCore/qlocale.h>
 #include <QtCore/qmetaobject.h>
@@ -1127,6 +1128,11 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
     QFETCH(const QString, inputFilename);
     QFETCH(const QImageCapture::FileFormat, format);
     QFETCH(const QString, expectedFilename);
+
+    // WebP and Tiff are written by plugins from the optional qtimageformats module
+    const QString formatName = QImageCapture::fileFormatName(format);
+    if (!QImageWriter::supportedImageFormats().contains(formatName.toLower().toLatin1()))
+        QSKIP(qPrintable(u"No image writer for %1"_s.arg(formatName)));
 
     QCamera camera;
     camera.setFlashMode(QCamera::FlashOff);
