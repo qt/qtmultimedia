@@ -78,9 +78,11 @@ macro(qt_internal_multimedia_find_openssl_soversion)
         # 1.0.xx => ABI 1.0.0
         # 1.1.xx => ABI 1.1
         # 3.x.xx => ABI 3
+        # 4.x.xx => ABI 4
         string(REGEX REPLACE "^1\\.1(\\..*|$)" "1.1" ssl_soversion "${ssl_soversion}")
         string(REGEX REPLACE "^1\\.0(\\..*|$)" "1.0.0" ssl_soversion "${ssl_soversion}")
         string(REGEX REPLACE "^3(\\..*|$)" "3" ssl_soversion "${ssl_soversion}")
+        string(REGEX REPLACE "^4(\\..*|$)" "4" ssl_soversion "${ssl_soversion}")
     endif()
 
     #TODO: enhance finding openssl version and throw an error if it's not found.
@@ -94,6 +96,9 @@ function(qt_internal_multimedia_set_stub_version_script stub stub_target)
             (NOT ssl_soversion AND "${OPENSSL_VERSION}" MATCHES "^3\\..*"))
             # Symbols in OpenSSL 1.* are not versioned.
             set(file_name "openssl3.ver")
+        elseif ("${ssl_soversion}" STREQUAL "4" OR
+            (NOT ssl_soversion AND "${OPENSSL_VERSION}" MATCHES "^4\\..*"))
+            set(file_name "openssl4.ver")
         endif()
     elseif("${stub}" STREQUAL "va")
         set(file_name "va.ver")
