@@ -48,6 +48,8 @@ static std::unique_ptr<QLibrary> loadLib()
             suffix = "_1_1"_L1;
 #elif OPENSSL_VERSION_MAJOR == 3
             suffix = "_3"_L1;
+#elif OPENSSL_VERSION_MAJOR == 4
+            suffix = "_4"_L1;
 #else
             static_assert(false, "Unexpected openssl version");
 #endif
@@ -204,7 +206,9 @@ INIT_FUNC(SSL_write);
 INIT_FUNC(SSL_ctrl);
 INIT_FUNC(SSL_get0_param);
 INIT_FUNC(SSL_get_ex_data);
+#ifndef OPENSSL_NO_DEPRECATED_4_0
 INIT_FUNC(SSL_set1_host);
+#endif
 INIT_FUNC(SSL_set_accept_state);
 INIT_FUNC(SSL_set_bio);
 INIT_FUNC(SSL_set_connect_state);
@@ -421,7 +425,13 @@ DEFINE_FUNC(SSL_write, 3, -1);
 DEFINE_FUNC(SSL_ctrl, 4);
 DEFINE_FUNC(SSL_get0_param, 1);
 DEFINE_FUNC(SSL_get_ex_data, 2);
+#ifndef OPENSSL_NO_DEPRECATED_4_0
+// Deprecated in OpenSSL 4, but still used by FFmpeg
+QT_WARNING_PUSH
+QT_WARNING_DISABLE_DEPRECATED
 DEFINE_FUNC(SSL_set1_host, 2);
+QT_WARNING_POP
+#endif
 DEFINE_FUNC(SSL_set_accept_state, 1);
 DEFINE_FUNC(SSL_set_bio, 3);
 DEFINE_FUNC(SSL_set_connect_state, 1);
