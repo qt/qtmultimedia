@@ -1,4 +1,3 @@
-ci linux !android !harmonyos ffmpeg-mediabackend
 ci macos
 ci ios
 ci windows
