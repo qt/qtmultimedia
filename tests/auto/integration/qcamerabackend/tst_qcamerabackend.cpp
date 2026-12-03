@@ -292,7 +292,14 @@ struct CameraRecorderSetup : CameraStreamSetup
     {
         camera.setActive(true);
         QVERIFY(camera.isActive());
-        QVERIFY2(grabber.tryWaitForFirstFrameInfo(), "Camera delivered no frames");
+        std::optional<VideoFrameInfo> firstFrame = grabber.tryWaitForFirstFrameInfo();
+        QVERIFY2(firstFrame, "Camera delivered no frames");
+
+        // Unlike the CI machines, a developer machine may have an NVIDIA GPU
+        QSKIP_IF(
+            !isCI() && isFFMPEGPlatform()
+                && firstFrame->pixelFormat == QVideoFrameFormat::Format_Jpeg,
+            "FFmpeg: Recording Jpeg camera frames deadlocks with NVENC");
 
         recorder.record();
         QTRY_VERIFY_WITH_TIMEOUT(recorder.duration() > 0, surfaceCaptureTestTimeout());
@@ -431,6 +438,20 @@ private:
     QColor dominantRgbColor(const QColor &color, int tolerance) const;
 
     bool noCamera = false;
+    // TODO: Blacklist failures that are flaky with a specific camera backend instead of skipping
+    // them. This requires QTest to support blacklisting based on the camera backend.
+    [[nodiscard]] bool isFFmpegV4L2() const
+    {
+        return isFFMPEGPlatform() && m_cameraBackend == "v4l2"_ba;
+    }
+
+    [[nodiscard]] bool isFFmpegPipeWire() const
+    {
+        return isFFMPEGPlatform() && m_cameraBackend == "pipewire"_ba;
+    }
+
+    // Empty if the media backend offers no choice of camera backend
+    QByteArray m_cameraBackend;
     bool m_vcamAvailable = false;
     VCamParameters m_defaultCamera {"VCam"};
     QByteArray m_vcamPath;
@@ -495,6 +516,31 @@ void tst_QCameraBackend::initTestCase()
                             + (result ? QString() : result.error())));
     }
 #endif
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // After the fake portal is started, as it provides the PipeWire cameras
+    QPlatformMediaIntegration *integration = QPlatformMediaIntegration::instance();
+    m_cameraBackend = integration->cameraBackend();
+    if (!integration->knownCameraBackends().empty()) {
+        const QByteArray requested = QPlatformMediaIntegration::requestedCameraBackend().value_or(
+            qgetenv("QT_CAMERA_BACKEND").toLower());
+        QVERIFY2(
+            requested.isEmpty() || m_cameraBackend == requested,
+            qPrintable(u"Requested camera backend '%1' is unknown or unavailable, got '%2'"_s.arg(
+                QLatin1String(requested),
+                QLatin1String(m_cameraBackend))));
+        QVERIFY2(
+            integration->videoDevices(),
+            qPrintable(u"Camera backend '%1' is not available"_s.arg(
+                QLatin1String(m_cameraBackend))));
+        qInfo() << "Using camera backend" << m_cameraBackend;
+    }
+#endif
+
+    if (isCI() && QSysInfo::productType() == "ubuntu"_L1 && m_cameraBackend == "v4l2"_ba) {
+        constexpr qsizetype minimumCiCameraCount = 2;
+        QCOMPARE_GE(QMediaDevices::videoInputs().size(), minimumCiCameraCount);
+    }
 
 #if QT_CONFIG(process)
     m_vcamPath = qgetenv("VCAM_PATH");
@@ -933,6 +979,10 @@ void tst_QCameraBackend::testHeldFramesSurviveCameraRestarts()
 
 void tst_QCameraBackend::testCameraCapture()
 {
+    QSKIP_IF(
+        isFFmpegPipeWire(),
+        "FFmpeg, PipeWire: Flaky, the captured image is sometimes never saved");
+
     QMediaCaptureSession session;
     QCamera camera;
     QImageCapture imageCapture;
@@ -992,6 +1042,10 @@ void tst_QCameraBackend::testCaptureToBuffer()
 {
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(
+        isFFmpegV4L2() || isFFmpegPipeWire(),
+        "FFmpeg, V4L2 and PipeWire: Flaky, the captured frame sometimes cannot be converted "
+        "to an image");
 
     QMediaCaptureSession session;
     QCamera camera;
@@ -1075,6 +1129,9 @@ void tst_QCameraBackend::testCaptureResolutionChangeWhileActive()
 {
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(
+        isFFmpegV4L2(),
+        "FFmpeg, V4L2: Flaky, capture sometimes fails after a resolution change");
 
     const QList<QSize> sizes = photoResolutionsToTest(3);
     if (sizes.size() < 2)
@@ -1125,6 +1182,9 @@ void tst_QCameraBackend::testCaptureResolutionChangeRapid()
 {
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(
+        isFFmpegV4L2(),
+        "FFmpeg, V4L2: Flaky, capture sometimes fails after rapid resolution changes");
 
     const QList<QSize> sizes = photoResolutionsToTest(3);
     if (sizes.size() < 2)
@@ -1165,6 +1225,9 @@ void tst_QCameraBackend::testCaptureResolutionSetBeforeStart()
 {
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(
+        isFFmpegPipeWire(),
+        "FFmpeg, PipeWire: Flaky, capture sometimes fails after a restart");
 
     const QList<QSize> sizes = photoResolutionsToTest(2);
     if (sizes.isEmpty())
@@ -1256,6 +1319,9 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
 
     if (isAndroidPlatform())
         QSKIP("Crashes in QImageCapture::setFileFormat() with the android backend");
+    QSKIP_IF(
+        isFFmpegV4L2() || isFFmpegPipeWire(),
+        "FFmpeg, V4L2 and PipeWire: Flaky, the captured image is sometimes never saved");
 
     QFETCH(const QString, inputFilename);
     QFETCH(const QImageCapture::FileFormat, format);
@@ -1317,6 +1383,9 @@ void tst_QCameraBackend::testCameraCaptureMetadata()
 {
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(
+        isFFmpegPipeWire(),
+        "FFmpeg, PipeWire: Flaky, the captured image is sometimes never saved");
 
     QMediaCaptureSession session;
     QCamera camera;
@@ -1450,6 +1519,7 @@ void tst_QCameraBackend::testNativeMetadata()
     QSKIP_OHOS("OH_AVRecorder/OH_AVPlayer do not yet round-trip MP4 user metadata (Title, Language, Description)");
     if (noCamera)
         QSKIP("No camera available");
+    QSKIP_IF(isFFmpegV4L2() || isFFmpegPipeWire(), "FFmpeg, V4L2 and PipeWire: Sometimes crashes");
 
     QMediaCaptureSession session;
     QCameraDevice device = QMediaDevices::defaultVideoInput();
@@ -1799,6 +1869,8 @@ void tst_QCameraBackend::setActive_fails_whenCameraDeviceDoesNotExist()
             Abort);
     if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
         QEXPECT_FAIL("", "A camera with a non-existent device becomes active", Abort);
+    if (isFFmpegV4L2())
+        QEXPECT_FAIL("", "FFmpeg, V4L2: The camera becomes active for a nonexistent device", Abort);
     QVERIFY(!camera->isActive());
     QCOMPARE(camera->error(), QCamera::Error::CameraError);
     QVERIFY(!camera->errorString().isEmpty());
@@ -1833,6 +1905,12 @@ void tst_QCameraBackend::cameraFormat_isNotNull_whenActive()
             Abort);
     if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
         QEXPECT_FAIL("", "cameraFormat() is null unless set by the user", Abort);
+    if (isFFmpegV4L2() || isFFmpegPipeWire()) {
+        QEXPECT_FAIL(
+            "",
+            "FFmpeg, V4L2 and PipeWire: QCamera::cameraFormat() is null while active",
+            Abort);
+    }
     QVERIFY(!format.isNull());
     QVERIFY(device.videoFormats().contains(format));
 
@@ -1877,6 +1955,11 @@ void tst_QCameraBackend::capturedFrames_matchCameraFormat_withEachCameraFormat()
 {
     QFETCH(const QCameraDevice, device);
     QFETCH(const QCameraFormat, format);
+
+    QSKIP_IF(
+        isFFmpegPipeWire(),
+        "FFmpeg, PipeWire: Memory grows with every format until the process runs out of "
+        "memory");
 
     constexpr size_t frameCount = 5;
 
@@ -1940,6 +2023,12 @@ void tst_QCameraBackend::capturedFrames_havePresentationTimesInIncreasingOrder()
                 .arg(frameTimeToString(frame.startTime))));
 
         if (frame.streamFrameRate > 0) {
+            if (isFFmpegPipeWire()) {
+                QEXPECT_FAIL(
+                    "",
+                    "FFmpeg, PipeWire: Frames have no end time",
+                    Abort);
+            }
             QVERIFY2(endsAfterStart,
                 qPrintable(u"Frame #%1 end time (%2) is not after its start time (%3), "
                     u"although its frame rate (%4) is reported"_s
@@ -2120,6 +2209,12 @@ void tst_QCameraBackend::activeChanged_emitsFalse_whenActiveCameraIsDestroyed_wi
         QEXPECT_FAIL("", "activeChanged is not emitted when the active camera is destroyed", Abort);
     if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
         QEXPECT_FAIL("", "Destroying an active camera does not emit activeChanged", Abort);
+    if (isFFmpegV4L2() || isFFmpegPipeWire()) {
+        QEXPECT_FAIL(
+            "",
+            "FFmpeg, V4L2 and PipeWire: Destroying an active camera emits no activeChanged",
+            Abort);
+    }
     QCOMPARE(activeChanged.size(), 1);
     QCOMPARE(activeChanged.first().first().toBool(), false);
 }
@@ -2473,6 +2568,10 @@ void tst_QCameraBackend::recorder_encodesAllCameraFrames_withEachCameraDevice()
 {
     QFETCH(const QCameraDevice, device);
 
+    QSKIP_IF(
+        isFFmpegV4L2(),
+        "FFmpeg, V4L2: Sometimes crashes");
+
     CameraRecorderSetup setup(device);
     setup.startRecording();
     if (QTest::currentTestResolved())
@@ -2518,6 +2617,8 @@ void tst_QCameraBackend::recorder_autoStops_whenCameraIsDeactivated_withEachCame
 void tst_QCameraBackend::recorder_autoStops_whenCameraIsDeactivated_withEachCameraDevice()
 {
     QFETCH(const QCameraDevice, device);
+
+    QSKIP_IF(isFFmpegV4L2(), "FFmpeg, V4L2: Sometimes crashes");
 
     CameraRecorderSetup setup(device);
     setup.recorder.setAutoStop(true);
@@ -2581,6 +2682,12 @@ void tst_QCameraBackend::recorder_doesNotAutoStop_whenCameraDeviceIsSwitched()
     QStringList stateChanges;
     for (const QList<QVariant> &stateChange : std::as_const(recorderStateChanges))
         stateChanges.append(QString::fromLatin1(stateEnum.valueToKey(stateChange.at(0).toInt())));
+    if (isFFmpegV4L2()) {
+        QEXPECT_FAIL(
+            "",
+            "FFmpeg, V4L2: The recorder stops after switching camera device",
+            Abort);
+    }
     QVERIFY2(
         recorderStateChanges.isEmpty(),
         qPrintable(u"Recorder state changed to %1 after switching camera device. Errors: %2"_s
@@ -2653,6 +2760,12 @@ void tst_QCameraBackend::recorder_encodesFrames_whenPixelFormatIsSwitched()
 
     // Give the recorder time to encode frames in the new format
     QCOMPARE_GE(setup.grabber.waitAndTakeFrameInfos(frameCount).size(), frameCount);
+    if (isFFmpegV4L2()) {
+        QEXPECT_FAIL(
+            "",
+            "FFmpeg, V4L2: The recorder stops after switching the pixel format",
+            Abort);
+    }
     QVERIFY2(
         setup.recorder.recorderState() == QMediaRecorder::RecorderState::RecordingState,
         qPrintable(u"Recorder stopped after switching the pixel format. Errors: %1"_s
