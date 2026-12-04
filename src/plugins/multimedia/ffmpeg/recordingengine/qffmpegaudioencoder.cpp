@@ -213,15 +213,15 @@ void AudioEncoder::retrievePackets()
     while (true) {
         AVPacketUPtr packet(av_packet_alloc());
         int ret = avcodec_receive_packet(m_codecContext.get(), packet.get());
-        if (ret < 0) {
-            if (ret != AVERROR(EOF))
-                break;
-            if (ret != AVERROR(EAGAIN)) {
-                char errStr[1024];
-                av_strerror(ret, errStr, 1024);
-                qCDebug(qLcFFmpegAudioEncoder) << "receive packet" << ret << errStr;
-            }
+        switch (ret) {
+        case 0:
             break;
+        case AVERROR(EAGAIN):
+        case AVERROR(EOF):
+            return;
+        default:
+            qCDebug(qLcFFmpegAudioEncoder) << "receive packet" << ret << QFFmpeg::AVError{ ret };
+            return;
         }
 
         // qCDebug(qLcFFmpegEncoder) << "writing audio packet" << packet->size << packet->pts <<
@@ -382,11 +382,8 @@ void AudioEncoder::sendPendingFrameToAVCodec()
     //   ((double)buffer.frameCount()/frame->sample_rate);
 
     int ret = avcodec_send_frame(m_codecContext.get(), m_avFrame.get());
-    if (ret < 0) {
-        char errStr[AV_ERROR_MAX_STRING_SIZE];
-        av_strerror(ret, errStr, AV_ERROR_MAX_STRING_SIZE);
-        qCDebug(qLcFFmpegAudioEncoder) << "error sending frame" << ret << errStr;
-    }
+    if (ret < 0)
+        qCDebug(qLcFFmpegAudioEncoder) << "error sending frame" << ret << QFFmpeg::AVError(ret);
 
     m_avFrame = nullptr;
     m_avFrameSamplesOffset = 0;
