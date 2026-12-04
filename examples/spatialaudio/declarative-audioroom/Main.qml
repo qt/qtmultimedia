@@ -27,6 +27,7 @@ ApplicationWindow {
             }
         }
 
+        //! [listener]
         PerspectiveCamera {
             id: camera
             readonly property vector3d startPosition: Qt.vector3d(0, 160, 150)
@@ -40,6 +41,7 @@ ApplicationWindow {
             id: ae
             outputMode: headphoneButton.checked ? AudioEngine.Headphone : AudioEngine.Surround
         }
+        //! [listener]
 
 
         Room {

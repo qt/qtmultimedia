@@ -1,0 +1,65 @@
+// Copyright (C) 2026 The Qt Company Ltd.
+// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR GFDL-1.3-no-invariants-only
+/*!
+
+\example declarative-audioroom
+\title Spatial Audio Room Example
+\ingroup spatialaudio_examples
+\ingroup audio_examples
+\examplecategory {Multimedia}
+\meta {tag} {quick,quick3d}
+\brief Shows how to place sound sources in a Qt Quick 3D scene and how the
+acoustic properties of a room change what you hear.
+
+\image declarative-audioroom-example.webp {A room seen from a corner, with a
+       toy train on an oval track, a level crossing, a grandfather clock,
+       and a blackbird on the floor, and with controls for room size,
+       materials, and output mode in the top left corner}
+
+The Spatial Audio Room Example uses the QML API of \l{Qt Spatial Audio} to
+build a room with four sound sources: a train that circles a track, a bell
+that rings at a level crossing as the train approaches, a ticking
+grandfather clock, and a singing blackbird that flies to a new place in the
+room every 12 seconds.
+
+\include examples-run.qdocinc
+
+Use headphones or a surround speaker setup for the best result. Walk around
+the room with the \key W, \key A, \key S, and \key D keys, and drag with the
+mouse to look around. \key R and \key F move up and down, and holding
+\key Shift moves faster.
+
+\section1 Placing the Listener and the Sound Sources
+
+An \l AudioEngine renders the audio, either for headphones or for a
+speaker setup (see \l QAudioEngine::OutputMode). The \l AudioListener is a
+child of the camera, so you hear the scene from the camera's position and
+orientation.
+
+\snippet declarative-audioroom/Main.qml listener
+
+Each sound source is a \l SpatialSound that is a child of the 3D model that
+makes the sound. As the train and the blackbird move, their sounds move with
+them.
+
+\snippet declarative-audioroom/Room.qml train
+
+\section1 Changing the Room
+
+An \l AudioRoom that matches the size of the visible room adds reflections
+and reverb.
+
+\snippet declarative-audioroom/Room.qml room
+
+Use the sliders to change the height, width, and length of the room, and
+the combo boxes to select an audio material for the walls, the floor, and
+the ceiling. Hard materials such as marble or metal reflect sound
+differently than a heavy curtain. A transparent surface lets the sound pass,
+and the example hides it so that you can see out of the room.
+
+Select \uicontrol {Headphone mode} or \uicontrol {Surround speaker mode} to
+match your audio output. Select \uicontrol Crouch to listen from closer to
+the floor, \uicontrol {Stand up} to raise the listener again, and
+\uicontrol {Reset position} to return to where you started.
+
+*/
