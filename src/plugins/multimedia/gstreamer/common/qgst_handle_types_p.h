@@ -17,8 +17,6 @@
 
 #ifdef Q_OS_UNIX
 #include <QtCore/private/qcore_unix_p.h>
-#else
-#include <qplatformdefs.h>
 #endif
 
 #include <QtCore/private/quniquehandle_p.h>
