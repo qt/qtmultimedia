@@ -55,6 +55,7 @@ Node {
         PrincipledMaterial{}
     ]
 
+    //! [room]
     AudioRoom {
         dimensions: roomDimensions
         y: roomDimensions.y / 2
@@ -66,6 +67,7 @@ Node {
         ceilingMaterial: audioMaterialValues[ceilingMaterialIndex]
         floorMaterial: audioMaterialValues[floorMaterialIndex]
     }
+    //! [room]
 
 
 
@@ -319,6 +321,7 @@ Node {
             loops: -1
             running: true
         }
+        //! [train]
         Locomotive {
             z: -trackWidth/2 + 4
             eulerRotation.y: -90
@@ -328,6 +331,7 @@ Node {
                 loops: -1
             }
         }
+        //! [train]
     }
 
     Model {
