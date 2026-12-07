@@ -103,8 +103,35 @@ int main(int, char **)
 }
 ")
 
-qt_config_compile_test(egl_has_image
-    LABEL "EGL 1.5 or EGL_KHR_image"
+qt_config_compile_test(egl_image
+    LABEL "EGL image type (EGLImage or EGLImageKHR)"
+    LIBRARIES
+        EGL::EGL
+    CODE
+"#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#if !defined(EGL_VERSION_1_5) && !defined(EGL_KHR_image)
+#  error \"Need either EGL 1.5 or EGL_KHR_image for EGL image import\"
+#endif
+
+int main(int, char **)
+{
+    /* BEGIN TEST: */
+#ifdef EGL_VERSION_1_5
+    EGLImage image = EGL_NO_IMAGE;
+    (void)image;
+#else
+    EGLImageKHR image = EGL_NO_IMAGE_KHR;
+    (void)image;
+#endif
+    /* END TEST: */
+    return 0;
+}
+")
+
+qt_config_compile_test(egl_dmabuf_import
+    LABEL "EGL DMA-BUF import attributes"
     LIBRARIES
         EGL::EGL
     CODE
@@ -235,10 +262,14 @@ qt_feature("linux_dmabuf" PRIVATE
     LABEL "Linux DMA buffer support"
     CONDITION LINUX AND TEST_linux_dmabuf AND NOT ANDROID
 )
+qt_feature("egl_image_import" PRIVATE
+    LABEL "EGL image to GL texture import"
+    CONDITION QT_FEATURE_opengl AND QT_FEATURE_egl AND TEST_egl_image
+)
 qt_feature("linux_dmabuf_egl" PRIVATE
     LABEL "Linux DMA buffer EGL/GL texture import"
-    CONDITION QT_FEATURE_linux_dmabuf AND QT_FEATURE_opengl AND QT_FEATURE_egl
-              AND TEST_egl_has_image
+    CONDITION QT_FEATURE_linux_dmabuf AND QT_FEATURE_egl_image_import
+              AND TEST_egl_dmabuf_import
 )
 qt_feature("linux_dmabuf_vulkan" PRIVATE
     LABEL "Linux DMA buffer Vulkan texture import"

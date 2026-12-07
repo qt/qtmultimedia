@@ -408,7 +408,7 @@ void tst_QVaapiTextureConverter::
 int main(int argc, char *argv[])
 {
     // Force EGL-based GL integration on xcb so that QGuiApplication exposes the
-    // "egldisplay" native resource that DmaBufEglContext relies on (the default xcb_glx
+    // "egldisplay" native resource that EglImageContext relies on (the default xcb_glx
     // integration does not provide one).
     qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
 

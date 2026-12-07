@@ -152,19 +152,19 @@ public:
     {
         return createVaapiTextureHandles(frame, *this, m_context,
                                          [](QRhi &rhi,
-                                            const QtMultimediaPrivate::DmaBufEglContext &eglContext,
+                                            const QtMultimediaPrivate::EglImageContext &eglContext,
                                             QSpan<const QtMultimediaPrivate::DmaBufPlane> planes,
                                             QVideoFrameFormat::PixelFormat qtFormat, QSize size,
-                                            std::shared_ptr<void> parentKeepAlive) {
+                                            std::shared_ptr<void> keepAlive) {
             return importDmaBufTextures(rhi, eglContext, planes, qtFormat, size,
-                                        std::move(parentKeepAlive));
+                                        std::move(keepAlive));
         });
     }
 
 private:
     explicit VAAPIGLTextureConverter(QRhi *rhi) : TextureConverterBackend(rhi), m_context(rhi) { }
 
-    QtMultimediaPrivate::DmaBufEglContext m_context;
+    QtMultimediaPrivate::EglImageContext m_context;
 };
 #endif // QT_CONFIG(linux_dmabuf_egl)
 

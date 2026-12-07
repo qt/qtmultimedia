@@ -14,11 +14,10 @@
 // We mean it.
 //
 
-#include "qhwvideobuffer_p.h"
-
 #include <QtMultimedia/qvideoframeformat.h>
-#include <QtMultimedia/private/qdmabufimportfailure_p.h>
+#include <QtMultimedia/private/qhwvideobuffer_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
+#include <QtMultimedia/private/qtextureimportfailure_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 
 #include <QtGui/rhi/qrhi.h>

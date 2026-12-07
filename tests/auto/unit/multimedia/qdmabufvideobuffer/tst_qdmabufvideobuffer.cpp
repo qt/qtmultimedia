@@ -336,7 +336,7 @@ void tst_QDmaBufVideoBuffer::
     if (!rhi)
         QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -370,7 +370,7 @@ void tst_QDmaBufVideoBuffer::
 int main(int argc, char *argv[])
 {
     // Force EGL-based GL integration on xcb so that QGuiApplication exposes the
-    // "egldisplay" native resource that DmaBufEglContext relies on (the default xcb_glx
+    // "egldisplay" native resource that EglImageContext relies on (the default xcb_glx
     // integration does not provide one).
     qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
 

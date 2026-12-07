@@ -89,6 +89,7 @@ private slots:
     void isDmaBufModifierExternalOnly_returnsNullopt_whenModifierIsNotAdvertised();
     void importDmaBufTextures_exposesSingleHandle_whenGivenUdmabufBackedNV12PlanesSingleImage();
     void importDmaBufTextures_failsRecoverably_whenFormatHasNoSingleImageFourcc();
+    void createEglImageTextures_reportsCreationFailure_whenFdIsInvalid();
     void createTexturesFromHandles_exposesSingleTexture_whenGivenSingleImageHandles();
 };
 
@@ -130,7 +131,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -158,8 +159,26 @@ void tst_QDmaBufTextureImporter::
     const quint64 texture = (*handles)->textureHandle(*rhi, 0);
     QVERIFY(texture != 0);
 
-    auto readbackResult =
-            readBackPlane(*rhi, texture, QSize(width, height), QRhiTexture::RGBA8);
+    // The import samples linearly and clamps to the edge.
+    QOpenGLContext *glContext = QOpenGLContext::currentContext();
+    QVERIFY(glContext);
+    QOpenGLFunctions gl(glContext);
+    gl.glBindTexture(GL_TEXTURE_2D, GLuint(texture));
+    GLint minFilter = 0;
+    GLint magFilter = 0;
+    GLint wrapS = 0;
+    GLint wrapT = 0;
+    gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &minFilter);
+    gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &magFilter);
+    gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrapS);
+    gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrapT);
+    gl.glBindTexture(GL_TEXTURE_2D, 0);
+    QCOMPARE(minFilter, GLint(GL_LINEAR));
+    QCOMPARE(magFilter, GLint(GL_LINEAR));
+    QCOMPARE(wrapS, GLint(GL_CLAMP_TO_EDGE));
+    QCOMPARE(wrapT, GLint(GL_CLAMP_TO_EDGE));
+
+    auto readbackResult = readBackPlane(*rhi, texture, QSize(width, height), QRhiTexture::RGBA8);
     if (!readbackResult)
         QFAIL(qPrintable(u"Failed to read back RGBA plane: "_s + readbackResult.error()));
 
@@ -185,7 +204,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -223,7 +242,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -257,7 +276,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -296,7 +315,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -326,7 +345,7 @@ void tst_QDmaBufTextureImporter::
                          + offscreenRhi.error()));
     auto &[fallbackSurface, rhi] = *offscreenRhi;
 
-    DmaBufEglContext eglContext(rhi.get());
+    EglImageContext eglContext(rhi.get());
     if (!eglContext.isValid())
         QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
               "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
@@ -341,6 +360,47 @@ void tst_QDmaBufTextureImporter::
 
     QVERIFY(!handles);
     QCOMPARE_EQ(handles.error(), FailureSeverity::recoverable);
+}
+
+void tst_QDmaBufTextureImporter::createEglImageTextures_reportsCreationFailure_whenFdIsInvalid()
+{
+    q23::expected<OffscreenGlRhi, QString> offscreenRhi = createOffscreenGlRhi();
+    if (!offscreenRhi)
+        QSKIP(qPrintable(u"Could not create an OpenGL ES2 QRhi backend on this system: "_s
+                         + offscreenRhi.error()));
+    auto &[fallbackSurface, rhi] = *offscreenRhi;
+
+    EglImageContext eglContext(rhi.get());
+    if (!eglContext.isValid())
+        QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
+              "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
+
+    // An invalid fd makes eglCreateImage() fail before any texture is created.
+    const EGLAttrib attribs[] = {
+        EGL_LINUX_DRM_FOURCC_EXT,
+        EGLAttrib(qToUnderlying(DRMFormat::ARGB8888)),
+        EGL_WIDTH,
+        EGLAttrib(nv12Width),
+        EGL_HEIGHT,
+        EGLAttrib(nv12Height),
+        EGL_DMA_BUF_PLANE0_FD_EXT,
+        -1,
+        EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+        0,
+        EGL_DMA_BUF_PLANE0_PITCH_EXT,
+        EGLAttrib(nv12Width * 4),
+        EGL_NONE,
+    };
+    const EglImageSource source{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) };
+
+    q23::expected<EglImageTextures, EglImageImportError> imports =
+            createEglImageTextures(*rhi, eglContext, QSpan(&source, 1), GL_TEXTURE_2D);
+
+    QVERIFY(!imports);
+    QVERIFY(std::holds_alternative<EglImageCreationFailed>(imports.error()));
+    const auto &failure = std::get<EglImageCreationFailed>(imports.error());
+    QCOMPARE(failure.image, qsizetype(0));
+    QCOMPARE_NE(failure.error, EGLError::Success);
 }
 
 void tst_QDmaBufTextureImporter::
@@ -367,12 +427,12 @@ void tst_QDmaBufTextureImporter::
                         GL_UNSIGNED_BYTE, nullptr);
         gl.glBindTexture(GL_TEXTURE_2D, 0);
 
-        std::vector<GlTextureHandle> handles;
-        handles.emplace_back(rawTexture, GlTextureDeleter(glContext));
+        std::vector<GlTextureHandle> glTextures;
+        glTextures.push_back(GlTextureHandle{ rawTexture, GlTextureDeleter(glContext) });
 
         QVideoFrameTexturesUPtr textures = QVideoTextureHelper::createTexturesFromHandles(
-                std::make_unique<DmaBufTextureHandles>(*rhi, std::move(handles),
-                                                       texturePixelFormat),
+                std::make_unique<EglImageTextureHandles>(*rhi, std::move(glTextures),
+                                                         texturePixelFormat),
                 *rhi, QVideoFrameFormat::Format_NV12, QSize(nv12Width, nv12Height));
 
         QVERIFY(textures);
@@ -386,7 +446,7 @@ void tst_QDmaBufTextureImporter::
 int main(int argc, char *argv[])
 {
     // Force EGL-based GL integration on xcb so that QGuiApplication exposes the
-    // "egldisplay" native resource that DmaBufEglContext relies on (the default xcb_glx
+    // "egldisplay" native resource that EglImageContext relies on (the default xcb_glx
     // integration does not provide one).
     qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
 

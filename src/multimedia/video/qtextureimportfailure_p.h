@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
-#ifndef QDMABUFIMPORTFAILURE_P_H
-#define QDMABUFIMPORTFAILURE_P_H
+#ifndef QTEXTUREIMPORTFAILURE_P_H
+#define QTEXTUREIMPORTFAILURE_P_H
 
 //
 //  W A R N I N G
@@ -30,4 +30,4 @@ enum class FailureSeverity {
 
 QT_END_NAMESPACE
 
-#endif // QDMABUFIMPORTFAILURE_P_H
+#endif // QTEXTUREIMPORTFAILURE_P_H

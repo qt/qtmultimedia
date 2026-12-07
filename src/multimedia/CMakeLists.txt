@@ -193,9 +193,18 @@ qt_internal_extend_target(Multimedia CONDITION QT_FEATURE_linux_dmabuf
         video/qdmabufsource.cpp video/qdmabufsource_p.h
 )
 
-qt_internal_extend_target(Multimedia CONDITION QT_FEATURE_linux_dmabuf
+qt_internal_extend_target(Multimedia
     SOURCES
-        video/qdmabufimportfailure_p.h
+        video/qtextureimportfailure_p.h
+)
+
+qt_internal_extend_target(Multimedia
+    CONDITION
+        QT_FEATURE_egl_image_import
+    SOURCES
+        video/qeglimagetextureimporter.cpp video/qeglimagetextureimporter_p.h
+    LIBRARIES
+        EGL::EGL
 )
 
 qt_internal_extend_target(Multimedia
