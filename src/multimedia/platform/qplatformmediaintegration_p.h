@@ -21,10 +21,12 @@
 #include <QtMultimedia/private/qplatformvideosink_p.h>
 #include <QtCore/private/qexpected_p.h>
 #include <QtCore/qobject.h>
+#include <QtCore/qspan.h>
 #include <QtCore/qstring.h>
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <variant>
 
 // NOLINTBEGIN (bugprone-reserved-identifier)
@@ -137,6 +139,18 @@ public:
     [[nodiscard]] static QString defaultBackend();
 
     static void setBackend(const QString &backend);
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    static void setCameraBackend(const QByteArray &backend);
+
+    static std::optional<QByteArray> requestedCameraBackend();
+
+    // Camera backends the media backend can choose between. Empty if it offers no choice.
+    virtual QSpan<const QByteArray> knownCameraBackends() const { return {}; }
+
+    // The camera backend in use. Empty if the media backend offers no choice.
+    virtual QByteArray cameraBackend() const { return {}; }
+#endif
 
     QLatin1String name(); // for unit tests
 
