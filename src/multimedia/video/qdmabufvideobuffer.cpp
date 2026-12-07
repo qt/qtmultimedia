@@ -4,8 +4,8 @@
 #include "qdmabufvideobuffer_p.h"
 
 #include <QtMultimedia/private/qmultimedia_dmabuf_support_p.h>
-#include <QtMultimedia/private/qvideotexturehelper_p.h>
 #include <QtMultimedia/private/qrhivaluemapper_p.h>
+#include <QtMultimedia/private/qvideotexturehelper_p.h>
 #include <QtGui/rhi/qrhi.h>
 #include <QtCore/qloggingcategory.h>
 #include <QtCore/private/qcore_unix_p.h>
@@ -31,7 +31,7 @@ Q_STATIC_LOGGING_CATEGORY(qLcDmaBufVideoBuffer, "qt.multimedia.dmabufvideobuffer
 namespace QtMultimediaPrivate {
 
 #if QT_CONFIG(linux_dmabuf_egl)
-static QRhiValueMapper<DmaBufEglContext> g_eglContexts;
+static QRhiValueMapper<EglImageContext> g_eglContexts;
 #endif
 
 namespace {
@@ -102,16 +102,16 @@ QVideoFrameTexturesUPtr QDmaBufVideoBuffer::mapTextures(QRhi &rhi)
         return {};
 
 #if QT_CONFIG(linux_dmabuf_egl)
-    // DmaBufEglContext is bound to the GL context associated with a QRhi;
+    // EglImageContext is bound to the GL context associated with a QRhi;
     // textures are (re-)imported on the RHI render thread, so this is
     // created lazily here (rather than in the constructor, which may run on
     // a different thread) and cached per-rhi.
-    DmaBufEglContext &eglContext = g_eglContexts.getOrCreate(rhi, [&] {
-        return DmaBufEglContext(&rhi);
+    EglImageContext &eglContext = g_eglContexts.getOrCreate(rhi, [&] {
+        return EglImageContext(&rhi);
     });
 
     if (!eglContext.isValid()) {
-        qCDebug(qLcDmaBufVideoBuffer) << "DmaBufEglContext is not valid, falling back to CPU path";
+        qCDebug(qLcDmaBufVideoBuffer) << "EglImageContext is not valid, falling back to CPU path";
         return {};
     }
 

@@ -6,6 +6,7 @@
 #include <QtMultimedia/private/qeglimagefunctions_p.h>
 #include <QtMultimedia/private/qmultimedia_gl_support_p.h>
 #include <QtMultimedia/private/qmultimedia_ranges_p.h>
+#include <QtMultimedia/private/qmultimediautils_p.h>
 #include <QtMultimedia/private/qvideotexturehelper_p.h>
 
 #include <QtGui/qopenglcontext.h>
@@ -16,6 +17,7 @@
 #include <EGL/eglext.h>
 
 #include <array>
+#include <variant>
 #include <vector>
 
 static_assert(QT_CONFIG(linux_dmabuf_egl));
@@ -26,54 +28,87 @@ Q_STATIC_LOGGING_CATEGORY(qLDmaBuf, "qt.multimedia.dmabuf")
 
 namespace QtMultimediaPrivate {
 
-DmaBufEglContext::DmaBufEglContext(QRhi *rhi)
+namespace {
+
+// The attributes of one eglCreateImage() call for a DMA-BUF import, terminated by EGL_NONE.
+struct DmaBufImageAttribs
 {
-    if (!rhi || rhi->backend() != QRhi::OpenGLES2) {
-        qCDebug(qLDmaBuf) << "DmaBufEglContext: no rhi or non openGL based RHI";
-        return;
-    }
+    static constexpr size_t maxAttrCount = 6 + 4 * 10 + 1;
 
-    m_glContext = static_cast<const QRhiGles2NativeHandles *>(rhi->nativeHandles())->context;
-    if (!m_glContext) {
-        qCDebug(qLDmaBuf) << "    no GL context, disabling";
-        return;
-    }
+    std::array<EGLAttrib, maxAttrCount> values{};
+    size_t count = 0;
 
-    auto *eglContext = m_glContext->nativeInterface<QNativeInterface::QEGLContext>();
-    if (!eglContext) {
-        qCDebug(qLDmaBuf) << "    no EGL context, disabling";
-        return;
-    }
+    QSpan<const EGLAttrib> span() const { return { values.data(), qsizetype(count) }; }
+};
 
-    m_eglDisplay = eglContext->display();
-    if (!m_eglDisplay) {
-        qCDebug(qLDmaBuf) << "    no egl display, disabling";
-        return;
-    }
+DmaBufImageAttribs makeDmaBufImageAttribs(DRMFormat drmFormat, QSize imageSize,
+                                          QSpan<const DmaBufPlane> imagePlanes)
+{
+    constexpr EGLint fdAttrs[4] = {
+        EGL_DMA_BUF_PLANE0_FD_EXT,
+        EGL_DMA_BUF_PLANE1_FD_EXT,
+        EGL_DMA_BUF_PLANE2_FD_EXT,
+        EGL_DMA_BUF_PLANE3_FD_EXT,
+    };
+    constexpr EGLint offsetAttrs[4] = {
+        EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+        EGL_DMA_BUF_PLANE1_OFFSET_EXT,
+        EGL_DMA_BUF_PLANE2_OFFSET_EXT,
+        EGL_DMA_BUF_PLANE3_OFFSET_EXT,
+    };
+    constexpr EGLint pitchAttrs[4] = {
+        EGL_DMA_BUF_PLANE0_PITCH_EXT,
+        EGL_DMA_BUF_PLANE1_PITCH_EXT,
+        EGL_DMA_BUF_PLANE2_PITCH_EXT,
+        EGL_DMA_BUF_PLANE3_PITCH_EXT,
+    };
+    constexpr EGLint modifierLoAttrs[4] = {
+        EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
+        EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
+        EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT,
+        EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
+    };
+    constexpr EGLint modifierHiAttrs[4] = {
+        EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,
+        EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT,
+        EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT,
+        EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT,
+    };
 
-    if (!QEglImageFunctions::instance().isValid()) {
-        qCDebug(qLDmaBuf) << "    no eglImageTargetTexture2D, disabling";
-        return;
+    DmaBufImageAttribs result;
+    std::array<EGLAttrib, DmaBufImageAttribs::maxAttrCount> &img_attr = result.values;
+    img_attr = {
+        EGL_LINUX_DRM_FOURCC_EXT,
+        (EGLint)qToUnderlying(drmFormat),
+        EGL_WIDTH,
+        imageSize.width(),
+        EGL_HEIGHT,
+        imageSize.height(),
+    };
+    size_t img_attr_idx = 6;
+    for (int plane = 0; plane < imagePlanes.size() && plane < 4; ++plane) {
+        const DmaBufPlane &dmabuf = imagePlanes[plane];
+        img_attr[img_attr_idx++] = fdAttrs[plane];
+        img_attr[img_attr_idx++] = dmabuf.fd;
+        img_attr[img_attr_idx++] = offsetAttrs[plane];
+        img_attr[img_attr_idx++] = (EGLint)dmabuf.offset;
+        img_attr[img_attr_idx++] = pitchAttrs[plane];
+        img_attr[img_attr_idx++] = (EGLint)dmabuf.pitch;
+        if (dmabuf.modifier != DmaBufFormatModifierInvalid) {
+            const auto modifier = qToUnderlying(dmabuf.modifier);
+            img_attr[img_attr_idx++] = modifierLoAttrs[plane];
+            img_attr[img_attr_idx++] = EGLAttrib(modifier & 0xFFFFFFFF);
+            img_attr[img_attr_idx++] = modifierHiAttrs[plane];
+            img_attr[img_attr_idx++] = EGLAttrib(modifier >> 32);
+        }
     }
-
-    m_valid = true;
+    img_attr[img_attr_idx++] = EGL_NONE;
+    Q_ASSERT(img_attr_idx <= DmaBufImageAttribs::maxAttrCount);
+    result.count = img_attr_idx;
+    return result;
 }
 
-DmaBufTextureHandles::DmaBufTextureHandles(QRhi &rhi, std::vector<GlTextureHandle> textures,
-                                           QVideoFrameFormat::PixelFormat format,
-                                           std::shared_ptr<void> parentKeepAlive)
-    : m_parentKeepAlive(std::move(parentKeepAlive)),
-      m_rhi(rhi),
-      m_textures(std::move(textures)),
-      m_texturePixelFormat(format)
-{
-}
-
-DmaBufTextureHandles::~DmaBufTextureHandles()
-{
-    // m_textures is destroyed right after this body runs, calling glDeleteTextures on each plane.
-    m_rhi.makeThreadLocalNativeContextCurrent();
-}
+} // namespace
 
 static bool dmaModifierIsNotSupportedByDisplay(const DmaBufPlane &plane, EGLDisplay eglDisplay)
 {
@@ -88,6 +123,44 @@ static bool dmaModifierIsNotSupportedByDisplay(const DmaBufPlane &plane, EGLDisp
     return formatIsSupported;
 }
 
+// Decides whether a failed import disables DMA-BUF import (unrecoverable) or only this frame.
+static FailureSeverity classifyImportError(const EglImageImportError &error, EGLDisplay eglDisplay,
+                                           const std::vector<QSpan<const DmaBufPlane>> &imagePlanes)
+{
+    const auto disableHardwareAcceleration = [&](qsizetype image, EGLError eglError) {
+        qCWarning(qLDmaBuf) << "eglCreateImage failed for image" << image << "with" << eglError
+                            << ", disabling hardware acceleration. "
+                               "This could indicate an EGL implementation issue."
+                               "\nEGL vendor:"
+                            << eglQueryString(eglDisplay, EGL_VENDOR);
+        // Disabling texture conversion here to fix QTBUG-112312
+        return FailureSeverity::unrecoverable;
+    };
+
+    return std::visit(qOverloadedVisitor(
+                              [&](const EglImageCreationFailed &failure) {
+        switch (failure.error) {
+        case EGLError::BadMatch:
+            return disableHardwareAcceleration(failure.image, failure.error);
+        case EGLError::BadParameter: {
+            const bool dmaModifierNotSupported = ranges::any_of(imagePlanes[size_t(failure.image)],
+                                                                [&](const DmaBufPlane &plane) {
+                return dmaModifierIsNotSupportedByDisplay(plane, eglDisplay);
+            });
+            if (dmaModifierNotSupported)
+                return disableHardwareAcceleration(failure.image, failure.error);
+            return FailureSeverity::recoverable;
+        }
+        default:
+            return FailureSeverity::recoverable;
+        }
+    },
+                              [](const TextureBindFailed &) {
+        return FailureSeverity::recoverable;
+    }),
+                      error);
+}
+
 static bool isExternalOesOnly(const QEglImageFunctions &eglFunctions, EGLDisplay eglDisplay,
                               const DmaBufPlane &plane)
 {
@@ -100,28 +173,25 @@ static bool isExternalOesOnly(const QEglImageFunctions &eglFunctions, EGLDisplay
 }
 
 q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
-importDmaBufTextures(QRhi &rhi, const DmaBufEglContext &eglContext, QSpan<const DmaBufPlane> planes,
+importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
                      QVideoFrameFormat::PixelFormat qtFormat, QSize frameSize,
-                     std::shared_ptr<void> parentKeepAlive, DmaBufImportMode importMode)
+                     std::shared_ptr<void> keepAlive, DmaBufImportMode importMode)
 {
     qCDebug(qLDmaBuf) << "Importing textures from DMA buffer," << qtFormat;
-    Qt::HANDLE eglDisplay = eglContext.eglDisplay();
-    QOpenGLContext *glContext = eglContext.glContext();
+    const EGLDisplay eglDisplay = eglContext.eglDisplay();
 
-    QOpenGLFunctions functions(glContext);
-    const auto &elgImageFunctions = QEglImageFunctions::instance();
-
-    auto *desc = QVideoTextureHelper::textureDescription(qtFormat);
-    int nPlanes = desc->nplanes;
+    const auto *desc = QVideoTextureHelper::textureDescription(qtFormat);
+    const int nPlanes = desc->nplanes;
     Q_ASSERT(planes.size() == nPlanes);
 
     rhi.makeThreadLocalNativeContextCurrent();
 
     // Binding an external-only image to GL_TEXTURE_2D fails (e.g. NVIDIA, for dma-bufs it did not
     // allocate itself), so skip the import and let the caller use the CPU path.
+    const auto &eglImageFunctions = QEglImageFunctions::instance();
     if (importMode == DmaBufImportMode::PerPlane
         && ranges::any_of(planes.first(nPlanes), [&](const DmaBufPlane &plane) {
-        return isExternalOesOnly(elgImageFunctions, eglDisplay, plane);
+        return isExternalOesOnly(eglImageFunctions, eglDisplay, plane);
     })) {
         qCDebug(qLDmaBuf) << "Planes can only be sampled as external textures, not importing";
         return q23::unexpected{ FailureSeverity::recoverable };
@@ -140,164 +210,40 @@ importDmaBufTextures(QRhi &rhi, const DmaBufEglContext &eglContext, QSpan<const 
 #endif
     }
 
-    const int nImages = importMode == DmaBufImportMode::SingleImage ? 1 : nPlanes;
-
-    std::array<EGLImageHandle, 4> images;
-    std::array<GLuint, 4> rawGlTextures{};
-    functions.glGenTextures(nImages, rawGlTextures.data());
-
-    std::vector<GlTextureHandle> glTextures;
-    glTextures.reserve(nImages);
-    for (int i = 0; i < nImages; ++i)
-        glTextures.emplace_back(rawGlTextures[i], GlTextureDeleter(glContext));
-
-    auto importImage =
-            [&](int image, DRMFormat drmFormat, QSize imageSize,
-                QSpan<const DmaBufPlane> imagePlanes) -> q23::expected<void, FailureSeverity> {
-        constexpr EGLint fdAttrs[4] = {
-            EGL_DMA_BUF_PLANE0_FD_EXT,
-            EGL_DMA_BUF_PLANE1_FD_EXT,
-            EGL_DMA_BUF_PLANE2_FD_EXT,
-            EGL_DMA_BUF_PLANE3_FD_EXT,
-        };
-        constexpr EGLint offsetAttrs[4] = {
-            EGL_DMA_BUF_PLANE0_OFFSET_EXT,
-            EGL_DMA_BUF_PLANE1_OFFSET_EXT,
-            EGL_DMA_BUF_PLANE2_OFFSET_EXT,
-            EGL_DMA_BUF_PLANE3_OFFSET_EXT,
-        };
-        constexpr EGLint pitchAttrs[4] = {
-            EGL_DMA_BUF_PLANE0_PITCH_EXT,
-            EGL_DMA_BUF_PLANE1_PITCH_EXT,
-            EGL_DMA_BUF_PLANE2_PITCH_EXT,
-            EGL_DMA_BUF_PLANE3_PITCH_EXT,
-        };
-        constexpr EGLint modifierLoAttrs[4] = {
-            EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
-            EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
-            EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT,
-            EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
-        };
-        constexpr EGLint modifierHiAttrs[4] = {
-            EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,
-            EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT,
-            EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT,
-            EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT,
-        };
-
-        constexpr size_t maxAttrCount = 6 + 4 * 10 + 1;
-        std::array<EGLAttrib, maxAttrCount> img_attr = {
-            EGL_LINUX_DRM_FOURCC_EXT,
-            (EGLint)qToUnderlying(drmFormat),
-            EGL_WIDTH,
-            imageSize.width(),
-            EGL_HEIGHT,
-            imageSize.height(),
-        };
-        size_t img_attr_idx = 6;
-        for (int plane = 0; plane < imagePlanes.size() && plane < 4; ++plane) {
-            const DmaBufPlane &dmabuf = imagePlanes[plane];
-            img_attr[img_attr_idx++] = fdAttrs[plane];
-            img_attr[img_attr_idx++] = dmabuf.fd;
-            img_attr[img_attr_idx++] = offsetAttrs[plane];
-            img_attr[img_attr_idx++] = (EGLint)dmabuf.offset;
-            img_attr[img_attr_idx++] = pitchAttrs[plane];
-            img_attr[img_attr_idx++] = (EGLint)dmabuf.pitch;
-            if (dmabuf.modifier != DmaBufFormatModifierInvalid) {
-                const auto modifier = qToUnderlying(dmabuf.modifier);
-                img_attr[img_attr_idx++] = modifierLoAttrs[plane];
-                img_attr[img_attr_idx++] = EGLAttrib(modifier & 0xFFFFFFFF);
-                img_attr[img_attr_idx++] = modifierHiAttrs[plane];
-                img_attr[img_attr_idx++] = EGLAttrib(modifier >> 32);
-            }
-        }
-        img_attr[img_attr_idx++] = EGL_NONE;
-        Q_ASSERT(img_attr_idx <= maxAttrCount);
-
-        images[image] = elgImageFunctions.eglCreateImage(
-                eglDisplay, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr,
-                QSpan<const EGLAttrib>(img_attr.data(), img_attr_idx));
-        if (!images[image]) {
-            const EGLError error = EGLError(eglGetError());
-            switch (error) {
-            case EGLError::Success: {
-                break;
-            }
-            case EGLError::BadMatch: {
-                qWarning() << "eglCreateImage failed for image" << image << "with" << error
-                           << ", disabling hardware acceleration. "
-                              "This could indicate an EGL implementation issue."
-                              "\nEGL vendor:"
-                           << eglQueryString(eglDisplay, EGL_VENDOR);
-                // Disabling texture conversion here to fix QTBUG-112312
-                return q23::unexpected{ FailureSeverity::unrecoverable };
-            }
-            case EGLError::BadParameter: {
-                bool dmaModifierNotSupported =
-                        ranges::any_of(imagePlanes, [&](const DmaBufPlane &plane) {
-                    return dmaModifierIsNotSupportedByDisplay(plane, eglDisplay);
-                });
-                if (dmaModifierNotSupported) {
-                    qWarning() << "eglCreateImage failed for image" << image << "with" << error
-                               << ", disabling hardware acceleration. "
-                                  "This could indicate an EGL implementation issue."
-                                  "\nEGL vendor:"
-                               << eglQueryString(eglDisplay, EGL_VENDOR);
-                    // Disabling texture conversion here to fix QTBUG-112312
-                    return q23::unexpected{ FailureSeverity::unrecoverable };
-                }
-                [[fallthrough]];
-            }
-            default: {
-                qWarning() << "eglCreateImage failed for image" << image << "with" << error;
-                return q23::unexpected{ FailureSeverity::recoverable };
-            }
-            }
-        }
-        functions.glActiveTexture(GL_TEXTURE0 + image);
-        functions.glBindTexture(glTarget, glTextures[image].get());
-
-        elgImageFunctions.glEGLImageTargetTexture2DOES(glTarget, images[image].get());
-        const GLError error = GLError(glGetError());
-        if (error != GLError::NoError) {
-            qWarning() << "eglImageTargetTexture2D failed for image" << image << "with" << error
-                       << "(the driver may not support importing this dma-buf as a GL texture)";
-            return q23::unexpected{ FailureSeverity::recoverable };
-        }
-        return {};
-    };
-
-    switch (importMode) {
-    case DmaBufImportMode::SingleImage: {
+    // One EGLImage per plane, or a single image combining all planes.
+    std::vector<DmaBufImageAttribs> attribs;
+    std::vector<QSpan<const DmaBufPlane>> imagePlanes;
+    if (importMode == DmaBufImportMode::SingleImage) {
         const auto combinedFormat = dmaBufSingleImageFourccFromPixelFormat(qtFormat);
         if (!combinedFormat) {
             qCWarning(qLDmaBuf) << "No single-image DRM format for" << qtFormat;
             return q23::unexpected(FailureSeverity::recoverable);
         }
-        auto result = importImage(0, *combinedFormat, frameSize, planes.first(nPlanes));
-        if (!result)
-            return q23::unexpected(result.error());
-        break;
-    }
-    case DmaBufImportMode::PerPlane:
-        for (int i = 0; i < nPlanes; ++i) {
-            const QSize planeSize = desc->rhiPlaneSize(frameSize, i, &rhi);
-            auto result = importImage(i, planes[i].drmFormat, planeSize, planes.subspan(i, 1));
-            if (!result)
-                return q23::unexpected(result.error());
+        attribs.push_back(
+                makeDmaBufImageAttribs(*combinedFormat, frameSize, planes.first(nPlanes)));
+        imagePlanes.push_back(planes.first(nPlanes));
+    } else {
+        for (int plane = 0; plane < nPlanes; ++plane) {
+            const QSize planeSize = desc->rhiPlaneSize(frameSize, plane, &rhi);
+            attribs.push_back(makeDmaBufImageAttribs(planes[plane].drmFormat, planeSize,
+                                                     planes.subspan(plane, 1)));
+            imagePlanes.push_back(planes.subspan(plane, 1));
         }
-        break;
-    default:
-        Q_UNREACHABLE();
     }
 
-    for (int i = 0; i < nImages; ++i) {
-        functions.glActiveTexture(GL_TEXTURE0 + i);
-        functions.glBindTexture(glTarget, 0);
-    }
+    std::vector<EglImageSource> sources;
+    sources.reserve(attribs.size());
+    for (const DmaBufImageAttribs &imageAttribs : attribs)
+        sources.push_back(EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, imageAttribs.span() });
 
-    return std::make_unique<DmaBufTextureHandles>(rhi, std::move(glTextures), texturePixelFormat,
-                                                  std::move(parentKeepAlive));
+    q23::expected<EglImageTextures, EglImageImportError> imports =
+            createEglImageTextures(rhi, eglContext, sources, glTarget);
+    if (!imports)
+        return q23::unexpected(classifyImportError(imports.error(), eglDisplay, imagePlanes));
+
+    // EGL allows the images to be destroyed once the textures are bound.
+    return std::make_unique<EglImageTextureHandles>(rhi, std::move(imports->textures),
+                                                    texturePixelFormat, std::move(keepAlive));
 }
 
 } // namespace QtMultimediaPrivate
