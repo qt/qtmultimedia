@@ -11,14 +11,21 @@
 #include <QtMultimediaTestLib/private/testvideosink_p.h>
 #include <QtTest/qsignalspy.h>
 #include <QtTest/qtest.h>
+#include <QtMultimedia/qabstractvideobuffer.h>
 #include <QtMultimedia/qaudiobufferinput.h>
 #include <QtMultimedia/qmediaplayer.h>
 #include <QtMultimedia/qmediarecorder.h>
 #include <QtMultimedia/qvideoframeinput.h>
 #include <QtMultimedia/private/qplatformaudioresampler_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
+#include <QtMultimedia/private/qvideotexturehelper_p.h>
 
 #include <thread>
+
+#ifdef Q_OS_UNIX
+#  include <sys/mman.h>
+#  include <unistd.h>
+#endif
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static)
 
@@ -147,6 +154,66 @@ AudioComparisonResult compareAudioData(QAudioBuffer actual, QAudioBuffer expecte
 
     return compareAudioData(toFloatSpan(actual), toFloatSpan(expected), format.channelCount());
 }
+
+#ifdef Q_OS_UNIX
+// Single-plane video buffer whose data ends right before an inaccessible page,
+// so that reading past the end of the data crashes.
+class GuardedVideoBuffer : public QAbstractVideoBuffer
+{
+public:
+    explicit GuardedVideoBuffer(const QVideoFrameFormat &format) : m_format{ format }
+    {
+        Q_ASSERT(format.planeCount() == 1);
+
+        m_bytesPerLine = format.frameWidth()
+            * QVideoTextureHelper::textureDescription(format.pixelFormat())->strideFactor;
+        m_dataSize = m_bytesPerLine * format.frameHeight();
+
+        size_t pageSize = sysconf(_SC_PAGESIZE);
+        size_t dataPages = (m_dataSize + pageSize - 1) / pageSize * pageSize;
+        m_mappingSize = dataPages + pageSize;
+        m_mapping = static_cast<uchar *>(mmap(
+            nullptr,
+            m_mappingSize,
+            PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0));
+        Q_ASSERT(m_mapping != MAP_FAILED);
+        [[maybe_unused]] int result = mprotect(m_mapping + dataPages, pageSize, PROT_NONE);
+        Q_ASSERT(result == 0);
+        m_data = m_mapping + dataPages - m_dataSize;
+    }
+
+    ~GuardedVideoBuffer() override
+    {
+        munmap(m_mapping, m_mappingSize);
+    }
+
+    MapData map(QVideoFrame::MapMode) override
+    {
+        MapData mapData;
+        mapData.planeCount = 1;
+        mapData.bytesPerLine[0] = m_bytesPerLine;
+        mapData.data[0] = m_data;
+        mapData.dataSize[0] = m_dataSize;
+        return mapData;
+    }
+
+    QVideoFrameFormat format() const override
+    {
+        return m_format;
+    }
+
+private:
+    QVideoFrameFormat m_format;
+    int m_bytesPerLine = 0;
+    int m_dataSize = 0;
+    uchar *m_mapping = nullptr;
+    size_t m_mappingSize = 0;
+    uchar *m_data = nullptr;
+};
+#endif
 
 } // namespace
 
@@ -363,6 +430,61 @@ void tst_QMediaFrameInputsBackend::mediaRecorderWritesVideo_withSingleFrame()
 
     QCOMPARE_EQ(info->m_frameCount, 1);
     QCOMPARE_EQ(info->m_duration, 1s);
+}
+
+// Cameras may switch from MJPEG to YUYV mid-stream, e.g. when the camera device changes.
+// The encoder is set up for the format of the first frame, so later frames must be
+// interpreted with their own format. The YUYV frames end at a guard page, so reading
+// them with the larger bytes-per-pixel of the first format crashes.
+void tst_QMediaFrameInputsBackend::mediaRecorderWritesVideo_whenPixelFormatChangesFromJpegToYuyv()
+{
+#ifndef Q_OS_UNIX
+    QSKIP("GuardedVideoBuffer requires mmap");
+#else
+    constexpr int framesNumber = 5;
+    constexpr milliseconds framePeriod = 100ms;
+    QSize size{ 1920, 1080 };
+
+    CaptureSessionFixture f{ StreamType::Video };
+    f.m_videoGenerator.setSize(size);
+    f.m_videoGenerator.setPixelFormat(QVideoFrameFormat::Format_Jpeg);
+    f.m_recorder.setAutoStop(true);
+
+    int frameIndex = 0;
+    QObject::connect(
+        &f.m_videoInput,
+        &QVideoFrameInput::readyToSendVideoFrame,
+        &f.m_videoInput,
+        [&] {
+            if (frameIndex == framesNumber) {
+                f.m_videoInput.sendVideoFrame({});
+                return;
+            }
+
+            QVideoFrame frame;
+            if (frameIndex == 0) {
+                frame = f.m_videoGenerator.createFrame();
+            } else {
+                QVideoFrameFormat format{ size, QVideoFrameFormat::Format_YUYV };
+                frame = QVideoFrame{ std::make_unique<GuardedVideoBuffer>(format) };
+            }
+            frame.setStartTime(microseconds{ framePeriod * frameIndex }.count());
+            frame.setEndTime(microseconds{ framePeriod * (frameIndex + 1) }.count());
+            ++frameIndex;
+            f.m_videoInput.sendVideoFrame(frame);
+        });
+
+    f.start(RunMode::Push, AutoStop::No);
+
+    QVERIFY(f.waitForRecorderStopped(60s));
+    QVERIFY2(
+        f.m_recorder.error() == QMediaRecorder::NoError,
+        f.m_recorder.errorString().toLatin1().constData());
+
+    auto info = MediaInfo::create(f.m_recorder.actualLocation());
+
+    QCOMPARE_EQ(info->m_frameCount, framesNumber);
+#endif
 }
 
 void tst_QMediaFrameInputsBackend::

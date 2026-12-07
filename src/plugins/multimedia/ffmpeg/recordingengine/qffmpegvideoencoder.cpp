@@ -217,10 +217,17 @@ void VideoEncoder::processOne()
     }
 
     if (!avFrame) {
+        AVPixelFormat format = QFFmpegVideoBuffer::toAVPixelFormat(frame.pixelFormat());
+        if (format == AV_PIX_FMT_NONE) {
+            qCWarning(qLcFFmpegVideoEncoder)
+                << "Dropping frame with unsupported pixel format" << frame.pixelFormat();
+            return;
+        }
+
         frame.map(QVideoFrame::ReadOnly);
         auto size = frame.size();
         avFrame = makeAVFrame();
-        avFrame->format = m_frameEncoder->sourceFormat();
+        avFrame->format = format;
         avFrame->width = size.width();
         avFrame->height = size.height();
 

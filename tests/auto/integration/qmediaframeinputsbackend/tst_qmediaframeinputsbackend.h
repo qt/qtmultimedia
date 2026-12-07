@@ -23,6 +23,7 @@ private slots:
     void mediaRecorderWritesVideo_whenVideoFramesInputSendsFrames();
 
     void mediaRecorderWritesVideo_withSingleFrame();
+    void mediaRecorderWritesVideo_whenPixelFormatChangesFromJpegToYuyv();
     void mediaRecorderStops_whenEndOfStreamIsSentFromOtherThreadWhileStopping_data();
     void mediaRecorderStops_whenEndOfStreamIsSentFromOtherThreadWhileStopping();
 

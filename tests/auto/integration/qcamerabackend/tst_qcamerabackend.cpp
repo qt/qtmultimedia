@@ -113,6 +113,99 @@ static QList<QCameraDevice> testedCameraDevices()
     return devices;
 }
 
+static bool waitForFrameInFormat(
+    const FrameGrabber &grabber,
+    size_t firstFrame,
+    const QCameraFormat &format)
+{
+    return QTest::qWaitFor(
+        [&] {
+            const std::vector<VideoFrameInfo> &frames = grabber.getFrameInfos();
+            for (size_t i = firstFrame; i < frames.size(); ++i) {
+                if (frames[i].isValid && frames[i].size == format.resolution()
+                    && isDeliveredPixelFormatAllowed(frames[i].pixelFormat, format.pixelFormat())) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        surfaceCaptureTestTimeout());
+}
+
+// Approximate size of a frame in memory. Jpeg frames are decoded by the backend, so they
+// are counted as a 32 bit format.
+static std::optional<int> bitsPerPixel(QVideoFrameFormat::PixelFormat format)
+{
+    switch (format) {
+    case QVideoFrameFormat::Format_ARGB8888:
+    case QVideoFrameFormat::Format_ARGB8888_Premultiplied:
+    case QVideoFrameFormat::Format_BGRA8888:
+    case QVideoFrameFormat::Format_BGRA8888_Premultiplied:
+    case QVideoFrameFormat::Format_ABGR8888:
+    case QVideoFrameFormat::Format_RGBA8888:
+    case QVideoFrameFormat::Format_XRGB8888:
+    case QVideoFrameFormat::Format_BGRX8888:
+    case QVideoFrameFormat::Format_XBGR8888:
+    case QVideoFrameFormat::Format_RGBX8888:
+    case QVideoFrameFormat::Format_AYUV:
+    case QVideoFrameFormat::Format_AYUV_Premultiplied:
+    case QVideoFrameFormat::Format_Jpeg:
+        return 32;
+    case QVideoFrameFormat::Format_P010:
+    case QVideoFrameFormat::Format_P016:
+    case QVideoFrameFormat::Format_YUV420P10:
+        return 24;
+    case QVideoFrameFormat::Format_YUV422P:
+    case QVideoFrameFormat::Format_YUYV:
+    case QVideoFrameFormat::Format_UYVY:
+    case QVideoFrameFormat::Format_Y16:
+        return 16;
+    case QVideoFrameFormat::Format_YUV420P:
+    case QVideoFrameFormat::Format_YV12:
+    case QVideoFrameFormat::Format_NV12:
+    case QVideoFrameFormat::Format_NV21:
+    case QVideoFrameFormat::Format_IMC1:
+    case QVideoFrameFormat::Format_IMC2:
+    case QVideoFrameFormat::Format_IMC3:
+    case QVideoFrameFormat::Format_IMC4:
+        return 12;
+    case QVideoFrameFormat::Format_Y8:
+        return 8;
+    default:
+        return std::nullopt;
+    }
+}
+
+// Finds two formats of the device with the same resolution where the second one has the
+// fewest bits per pixel compared to the first. Frames in the second format are smaller than
+// the ones the encoder was set up for, which is what exposes an encoder that reads frames
+// with the wrong pixel format.
+static std::optional<std::pair<QCameraFormat, QCameraFormat>> findPixelFormatSwitch(
+    const QCameraDevice &device)
+{
+    QList<QCameraFormat> formats = device.videoFormats();
+    std::optional<std::pair<QCameraFormat, QCameraFormat>> result;
+    int largestReduction = 0;
+    for (const QCameraFormat &from : formats) {
+        std::optional<int> fromBits = bitsPerPixel(from.pixelFormat());
+        if (!fromBits)
+            continue;
+
+        for (const QCameraFormat &to : formats) {
+            std::optional<int> toBits = bitsPerPixel(to.pixelFormat());
+            if (!toBits || from.resolution() != to.resolution())
+                continue;
+
+            int reduction = *fromBits - *toBits;
+            if (reduction > largestReduction) {
+                largestReduction = reduction;
+                result = std::pair{ from, to };
+            }
+        }
+    }
+    return result;
+}
+
 struct CameraStreamSetup
 {
     explicit CameraStreamSetup(const QCameraDevice &device)
@@ -314,6 +407,8 @@ private slots:
     void recorder_autoStops_whenCameraIsRemovedFromCaptureSession_withEachCameraDevice_data();
     void recorder_autoStops_whenCameraIsRemovedFromCaptureSession_withEachCameraDevice();
     void recorder_doesNotAutoStop_whenCameraDeviceIsSwitched();
+    void recorder_encodesFrames_whenPixelFormatIsSwitched_data();
+    void recorder_encodesFrames_whenPixelFormatIsSwitched();
 
 private:
     static void addRowPerCameraDevice();
@@ -2205,22 +2300,7 @@ void tst_QCameraBackend::setCameraFormat_switchesStreamFormat_whileActive()
         QCOMPARE(setup.camera.cameraFormat(), format);
         QVERIFY(setup.camera.isActive());
 
-        // Frames already in flight may still have the previous format, so wait
-        // until the stream eventually delivers frames in the new one.
-        bool receivedNewFormat = QTest::qWaitFor(
-            [&] {
-                const std::vector<VideoFrameInfo> &frames = setup.grabber.getFrameInfos();
-                for (size_t i = framesBefore; i < frames.size(); ++i) {
-                    if (frames[i].isValid && frames[i].size == format.resolution()
-                        && isDeliveredPixelFormatAllowed(
-                            frames[i].pixelFormat,
-                            format.pixelFormat())) {
-                        return true;
-                    }
-                }
-                return false;
-            },
-            surfaceCaptureTestTimeout());
+        bool receivedNewFormat = waitForFrameInFormat(setup.grabber, framesBefore, format);
 
         if (!receivedNewFormat) {
             const std::vector<VideoFrameInfo> &frames = setup.grabber.getFrameInfos();
@@ -2513,6 +2593,79 @@ void tst_QCameraBackend::recorder_doesNotAutoStop_whenCameraDeviceIsSwitched()
     verifyRecorderAutoStopped(setup);
 
     QVERIFY2(setup.errors.isEmpty(), qPrintable(setup.errors.join(u'\n')));
+}
+
+void tst_QCameraBackend::recorder_encodesFrames_whenPixelFormatIsSwitched_data()
+{
+    if (noCamera)
+        QSKIP("No camera available");
+
+    QTest::addColumn<QCameraDevice>("device");
+    QTest::addColumn<QCameraFormat>("fromFormat");
+    QTest::addColumn<QCameraFormat>("toFormat");
+
+    bool hasRows = false;
+    QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    for (qsizetype i = 0; i < devices.size(); ++i) {
+        std::optional<std::pair<QCameraFormat, QCameraFormat>> formats =
+            findPixelFormatSwitch(devices[i]);
+        if (!formats)
+            continue;
+
+        QTest::addRow(
+            "%lld: %s, %s to %s",
+            qlonglong(i),
+            qPrintable(devices[i].description()),
+            QVideoFrameFormat::pixelFormatToString(formats->first.pixelFormat()).toLatin1().constData(),
+            QVideoFrameFormat::pixelFormatToString(formats->second.pixelFormat()).toLatin1().constData())
+            << devices[i] << formats->first << formats->second;
+        hasRows = true;
+    }
+
+    if (!hasRows)
+        QSKIP("No camera offers a pixel format with fewer bits per pixel at the same resolution");
+}
+
+// The encoder is set up for the pixel format of the first frame, so frames recorded after
+// switching the camera format must be encoded with their own pixel format.
+void tst_QCameraBackend::recorder_encodesFrames_whenPixelFormatIsSwitched()
+{
+    QFETCH(const QCameraDevice, device);
+    QFETCH(const QCameraFormat, fromFormat);
+    QFETCH(const QCameraFormat, toFormat);
+
+    constexpr size_t frameCount = 10;
+
+    CameraRecorderSetup setup(device);
+    setup.camera.setCameraFormat(fromFormat);
+    setup.startRecording();
+    if (QTest::currentTestResolved())
+        return;
+
+    QCOMPARE_GE(setup.grabber.waitAndTakeFrameInfos(frameCount).size(), frameCount);
+
+    size_t framesBefore = setup.grabber.getFrameInfos().size();
+    setup.camera.setCameraFormat(toFormat);
+    QVERIFY(setup.camera.isActive());
+    QVERIFY2(
+        waitForFrameInFormat(setup.grabber, framesBefore, toFormat),
+        "No frames in the new camera format after switching to it");
+
+    // Give the recorder time to encode frames in the new format
+    QCOMPARE_GE(setup.grabber.waitAndTakeFrameInfos(frameCount).size(), frameCount);
+    QVERIFY2(
+        setup.recorder.recorderState() == QMediaRecorder::RecorderState::RecordingState,
+        qPrintable(u"Recorder stopped after switching the pixel format. Errors: %1"_s
+            .arg(setup.recorderErrors.join(u'\n'))));
+
+    QVERIFY(setup.stopRecording());
+    QVERIFY2(setup.errors.isEmpty(), qPrintable(setup.errors.join(u'\n')));
+    QVERIFY2(setup.recorderErrors.isEmpty(), qPrintable(setup.recorderErrors.join(u'\n')));
+
+    std::optional<MediaInfo> info = MediaInfo::create(setup.recorder.actualLocation());
+    QVERIFY(info);
+    QVERIFY(info->m_hasVideo);
+    QCOMPARE_GT(info->m_frameCount, 0);
 }
 
 #ifdef QT_MM_HAVE_FAKE_XDG_PORTAL
