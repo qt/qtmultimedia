@@ -4,12 +4,18 @@
 #include "mediabackendutils_p.h"
 
 #include <QtCore/qbytearray.h>
+#include <QtCore/qcoreapplication.h>
 #include <QtCore/qlist.h>
 
 namespace BackendUtilsImpl {
 
 void addMediaBackendToTestEnvironment(const QString &backend)
 {
+    Q_ASSERT_X(
+        !QCoreApplication::instance(),
+        "addMediaBackendToTestEnvironment",
+        "QTEST_ENVIRONMENT must be modified before the application is constructed");
+
     const QByteArray backendName = backend.toLower().toUtf8();
     const QByteArray backendKey = backendName + "-mediabackend";
     QByteArray testEnvironment = qgetenv("QTEST_ENVIRONMENT");
