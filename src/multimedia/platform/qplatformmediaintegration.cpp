@@ -50,6 +50,14 @@ static const auto FFmpegBackend = QStringLiteral("ffmpeg");
     return backend;
 }
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+static std::optional<QByteArray> &cameraBackendSetByApplication()
+{
+    static std::optional<QByteArray> backend;
+    return backend;
+}
+#endif
+
 [[nodiscard]] static QString defaultBackend(const QStringList &backends)
 {
     if (backends.isEmpty())
@@ -273,6 +281,20 @@ void QPlatformMediaIntegration::setBackend(const QString &backend)
     Q_ASSERT(!s_instanceHolder.exists());
     requestedBackend() = backend.toLower();
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+void QPlatformMediaIntegration::setCameraBackend(const QByteArray &backend)
+{
+    Q_ASSERT(!s_instanceHolder.exists());
+    Q_ASSERT(!backend.isEmpty());
+    cameraBackendSetByApplication() = backend.toLower();
+}
+
+std::optional<QByteArray> QPlatformMediaIntegration::requestedCameraBackend()
+{
+    return cameraBackendSetByApplication();
+}
+#endif
 
 QLatin1String QPlatformMediaIntegration::name()
 {

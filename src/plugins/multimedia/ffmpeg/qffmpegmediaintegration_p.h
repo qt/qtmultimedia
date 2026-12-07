@@ -17,6 +17,10 @@
 
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
+#include <cstdint>
+#include <mutex>
+#include <optional>
+
 #ifdef Q_OS_WIN
 #  include <QtMultimedia/private/qwindowsmediafoundation_p.h>
 #endif
@@ -30,6 +34,15 @@ class QFFmpegMediaFormatInfo;
 class QFFmpegMediaIntegration : public QPlatformMediaIntegration
 {
 public:
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    enum class CameraBackend : std::uint8_t {
+        V4L2,
+        PipeWire,
+        Libcamera,
+        None,
+    };
+#endif
+
     QFFmpegMediaIntegration();
 
     q23::expected<QPlatformAudioDecoder *, QString> createAudioDecoder(QAudioDecoder *decoder) override;
@@ -52,6 +65,11 @@ public:
     QVideoFrame convertVideoFrame(QVideoFrame &srcFrame,
                                   const QVideoFrameFormat &destFormat) override;
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    QSpan<const QByteArray> knownCameraBackends() const override;
+    QByteArray cameraBackend() const override;
+#endif
+
 protected:
     QPlatformMediaFormatInfo *createFormatInfo() override;
 
@@ -60,6 +78,14 @@ protected:
     QPlatformCapturableWindows *createCapturableWindows() override;
 
 private:
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    CameraBackend selectedCameraBackend() const;
+
+    const std::optional<CameraBackend> m_preferredCameraBackend;
+    mutable std::once_flag m_cameraBackendSelected;
+    mutable CameraBackend m_cameraBackend = CameraBackend::V4L2;
+#endif
+
 #ifdef Q_OS_WIN
     // We keep the WMF runtime initialized, as frequent MFStartup/MFShutdown calls can cause issues
     // with COM deinitialization (causing crashes on exit).

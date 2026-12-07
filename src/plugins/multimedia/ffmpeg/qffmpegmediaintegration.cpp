@@ -126,63 +126,6 @@ void setupFFmpegLogger()
     av_log_set_callback(&qffmpegLogCallback);
 }
 
-#ifdef Q_OS_LINUX
-
-enum class CameraBackend {
-    V4L2,
-    PipeWire,
-    Libcamera,
-};
-
-std::optional<CameraBackend> requestedBackend()
-{
-    const QByteArray requested = qgetenv("QT_CAMERA_BACKEND").toLower();
-    if (requested.isEmpty())
-        return std::nullopt;
-    if (requested == "v4l2"_ba)
-        return CameraBackend::V4L2;
-    if (requested == "libcamera"_ba)
-        return CameraBackend::Libcamera;
-#  if QT_CONFIG(pipewire)
-    if (requested == "pipewire"_ba)
-        return CameraBackend::PipeWire;
-#  endif
-    qWarning() << "Unknown QT_CAMERA_BACKEND:" << requested << "... Using default.";
-    return std::nullopt;
-}
-
-[[maybe_unused]] CameraBackend selectedCameraBackend()
-{
-    static const CameraBackend backend = [] {
-        std::optional<CameraBackend> requested = requestedBackend();
-
-#  if QT_CONFIG(pipewire)
-        if (requested == CameraBackend::PipeWire) {
-            if (QtPipeWire::QCameraDevices::isSupported())
-                return CameraBackend::PipeWire;
-
-            if (requested == CameraBackend::PipeWire)
-                qWarning() << "QT_CAMERA_BACKEND=pipewire requested but PipeWire is not supported "
-                              "on this system.";
-        }
-#  endif
-        if (requested == CameraBackend::Libcamera) {
-            if (QLibCamera::libCameraIntegration())
-                return CameraBackend::Libcamera;
-            qWarning() << "QT_CAMERA_BACKEND=libcamera requested but libcamera is not supported on "
-                          "this system.";
-        }
-        if (!requested || requested == CameraBackend::V4L2)
-            return CameraBackend::V4L2;
-
-        return CameraBackend::V4L2;
-    }();
-
-    return backend;
-}
-
-#endif
-
 QPlatformSurfaceCapture *createScreenCaptureByBackend(const QString &backend)
 {
     if (backend == u"grabwindow")
@@ -235,10 +178,70 @@ QPlatformSurfaceCapture *createWindowCaptureByBackend(const QString &backend)
     return nullptr;
 }
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+using CameraBackend = QFFmpegMediaIntegration::CameraBackend;
+
+std::optional<CameraBackend> parseCameraBackend(const QByteArray &name)
+{
+    if (name == "v4l2"_ba)
+        return CameraBackend::V4L2;
+    if (name == "libcamera"_ba)
+        return CameraBackend::Libcamera;
+#  if QT_CONFIG(pipewire)
+    if (name == "pipewire"_ba)
+        return CameraBackend::PipeWire;
+#  endif
+    return std::nullopt;
+}
+
+std::optional<CameraBackend> readPreferredCameraBackend()
+{
+    if (const std::optional<QByteArray> requested =
+            QPlatformMediaIntegration::requestedCameraBackend()) {
+        if (const std::optional<CameraBackend> backend = parseCameraBackend(*requested))
+            return backend;
+        qWarning() << "Unknown camera backend:" << *requested << "... No camera backend is used.";
+        return CameraBackend::None;
+    }
+
+    const QByteArray requested = qgetenv("QT_CAMERA_BACKEND").toLower();
+    if (requested.isEmpty())
+        return std::nullopt;
+    if (const std::optional<CameraBackend> backend = parseCameraBackend(requested))
+        return backend;
+    qWarning() << "Unknown QT_CAMERA_BACKEND:" << requested << "... Using default.";
+    return std::nullopt;
+}
+
+CameraBackend resolveCameraBackend(std::optional<CameraBackend> preferred)
+{
+    if (preferred == CameraBackend::None)
+        return CameraBackend::None;
+#  if QT_CONFIG(pipewire)
+    if (preferred == CameraBackend::PipeWire) {
+        if (QtPipeWire::QCameraDevices::isSupported())
+            return CameraBackend::PipeWire;
+        qWarning() << "Camera backend pipewire requested but PipeWire is not supported on this "
+                      "system.";
+    }
+#  endif
+    if (preferred == CameraBackend::Libcamera) {
+        if (QLibCamera::libCameraIntegration())
+            return CameraBackend::Libcamera;
+        qWarning() << "Camera backend libcamera requested but libcamera is not supported on this "
+                      "system.";
+    }
+    return CameraBackend::V4L2;
+}
+#endif
+
 } // namespace
 
 QFFmpegMediaIntegration::QFFmpegMediaIntegration()
     : QPlatformMediaIntegration(QLatin1String("ffmpeg"))
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    , m_preferredCameraBackend(readPreferredCameraBackend())
+#endif
 {
     setupFFmpegLogger();
 
@@ -253,6 +256,43 @@ QFFmpegMediaIntegration::QFFmpegMediaIntegration()
     for (auto type : QFFmpeg::HWAccel::encodingDeviceTypes())
         qCDebug(qLcFFmpeg) << "    " << type;
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+QFFmpegMediaIntegration::CameraBackend QFFmpegMediaIntegration::selectedCameraBackend() const
+{
+    std::call_once(m_cameraBackendSelected, [this] {
+        m_cameraBackend = resolveCameraBackend(m_preferredCameraBackend);
+    });
+    return m_cameraBackend;
+}
+
+QSpan<const QByteArray> QFFmpegMediaIntegration::knownCameraBackends() const
+{
+    static const QByteArray backends[] = {
+        "v4l2"_ba,
+        "libcamera"_ba,
+#  if QT_CONFIG(pipewire)
+        "pipewire"_ba,
+#  endif
+    };
+    return backends;
+}
+
+QByteArray QFFmpegMediaIntegration::cameraBackend() const
+{
+    switch (selectedCameraBackend()) {
+    case CameraBackend::V4L2:
+        return "v4l2"_ba;
+    case CameraBackend::PipeWire:
+        return "pipewire"_ba;
+    case CameraBackend::Libcamera:
+        return "libcamera"_ba;
+    case CameraBackend::None:
+        return {};
+    }
+    return {};
+}
+#endif
 
 q23::expected<QPlatformAudioDecoder *, QString>
 QFFmpegMediaIntegration::createAudioDecoder(QAudioDecoder *decoder)
@@ -300,8 +340,7 @@ q23::expected<QPlatformCamera *, QString> QFFmpegMediaIntegration::createCamera(
 #elif defined(Q_OS_WINDOWS)
     return new QFFmpeg::QWindowsCamera(camera);
 #elif defined(Q_OS_LINUX)
-    auto backend = selectedCameraBackend();
-    switch (backend) {
+    switch (selectedCameraBackend()) {
 #  if QT_CONFIG(pipewire)
     case CameraBackend::PipeWire:
         return new QtPipeWire::QPipeWireCamera(camera);
@@ -443,8 +482,7 @@ QPlatformVideoDevices *QFFmpegMediaIntegration::createVideoDevices()
         return nullptr;
     return new QWindowsVideoDevices(this);
 #elif defined(Q_OS_LINUX)
-    auto backend = selectedCameraBackend();
-    switch (backend) {
+    switch (selectedCameraBackend()) {
 #  if QT_CONFIG(pipewire)
     case CameraBackend::PipeWire:
         return new QtPipeWire::QCameraDevices(this);
