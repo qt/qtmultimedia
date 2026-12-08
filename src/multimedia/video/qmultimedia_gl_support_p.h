@@ -19,7 +19,10 @@
 #include <QtGui/qopengl.h>
 #include <QtGui/qopenglextrafunctions.h>
 #include <QtGui/qopenglcontext.h>
+#include <QtCore/private/qexpected_p.h>
 #include <QtCore/private/quniquehandle_p.h>
+#include <QtCore/qbytearray.h>
+#include <QtCore/qsize.h>
 #include <QtCore/qstring.h>
 
 // thanks X.h
@@ -153,6 +156,10 @@ struct GlTextureHandleTraits
     static Type invalidValue() { return 0; }
 };
 using GlTextureHandle = QUniqueHandle<GlTextureHandleTraits, GlTextureDeleter>;
+
+// Renders the texture into a plain RGBA8 target
+Q_MULTIMEDIA_EXPORT q23::expected<QByteArray, QString>
+readBackExternalOesTexture(QRhi &, GLuint textureName, QSize);
 
 } // namespace QtMultimediaPrivate
 
