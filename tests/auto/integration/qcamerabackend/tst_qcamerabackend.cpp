@@ -2048,7 +2048,7 @@ void tst_QCameraBackend::recorder_encodesFrames_toValidMediaFile_withEachCameraD
 
     CameraRecorderSetup setup(device);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     // Wait on the grabber to make sure the recorder also gets some frames
@@ -2090,7 +2090,7 @@ void tst_QCameraBackend::recorder_encodesFrames_withRequestedResolution_withEach
     CameraRecorderSetup setup(device);
     setup.recorder.setVideoResolution(resolution);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     std::ignore = setup.grabber.waitAndTakeFrameInfos(10);
@@ -2120,7 +2120,7 @@ void tst_QCameraBackend::recorder_recordingHasExpectedDuration_withEachCameraDev
 
     CameraRecorderSetup setup(device);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     QElapsedTimer recordingTimer;
@@ -2160,7 +2160,7 @@ void tst_QCameraBackend::recorder_encodesAllCameraFrames_withEachCameraDevice()
 
     CameraRecorderSetup setup(device);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     size_t framesAtStart = setup.grabber.getFrameInfos().size();
@@ -2202,7 +2202,7 @@ void tst_QCameraBackend::recorder_autoStops_whenCameraIsDeactivated_withEachCame
     CameraRecorderSetup setup(device);
     setup.recorder.setAutoStop(true);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     setup.camera.setActive(false);
@@ -2225,7 +2225,7 @@ void tst_QCameraBackend::recorder_autoStops_whenCameraIsRemovedFromCaptureSessio
     CameraRecorderSetup setup(device);
     setup.recorder.setAutoStop(true);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     setup.session.setCamera(nullptr);
@@ -2246,7 +2246,7 @@ void tst_QCameraBackend::recorder_doesNotAutoStop_whenCameraDeviceIsSwitched()
     CameraRecorderSetup setup(devices.first());
     setup.recorder.setAutoStop(true);
     setup.startRecording();
-    if (QTest::currentTestFailed())
+    if (QTest::currentTestResolved())
         return;
 
     QSignalSpy recorderStateChanges(&setup.recorder, &QMediaRecorder::recorderStateChanged);
