@@ -13,6 +13,7 @@
 
 #include <QtMultimedia/qvideoframe.h>
 #include <QtMultimedia/private/qvideoframe_p.h>
+#include <QtMultimedia/private/qmultimedia_gl_support_p.h>
 
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qoffscreensurface.h>
@@ -201,7 +202,7 @@ tst_QMediaCodecTextureConverter::pollReadback(QRhi &rhi, quint64 textureHandle, 
     constexpr int maxAttempts = 50;
     constexpr auto retryDelay = 20ms;
     for (int attempt = 0; attempt < maxAttempts; ++attempt) {
-        auto result = readBackExternalOesTexture(rhi, textureHandle, size);
+        auto result = QtMultimediaPrivate::readBackExternalOesTexture(rhi, GLuint(textureHandle), size);
         if (result)
             return *result;
         QTest::qWait(retryDelay);
