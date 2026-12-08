@@ -18,12 +18,16 @@
 #include <QtMultimedia/private/qmultimedia_gl_support_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtGui/qopengl.h>
+#include <QtCore/qmutex.h>
 #include <QtCore/qspan.h>
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
+#include <map>
 #include <optional>
+#include <utility>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 
@@ -56,6 +60,16 @@ public:
                                                         DRMModifier modifier) const;
 
 private:
+    struct ModifierInfo
+    {
+        DRMModifier modifier;
+        bool externalOnly;
+    };
+
+    // Returns the modifiers advertised for `drmFormat` on `display`; empty if they can't be
+    // queried.
+    QSpan<const ModifierInfo> dmaBufModifiers(EGLDisplay display, DRMFormat drmFormat) const;
+
 #ifdef GL_OES_EGL_image
     const PFNGLEGLIMAGETARGETTEXTURE2DOESPROC m_glEGLImageTargetTexture2DOES = nullptr;
 #endif
@@ -79,6 +93,9 @@ private:
 #if defined(EGL_EXT_image_dma_buf_import_modifiers)
     const PFNEGLQUERYDMABUFMODIFIERSEXTPROC m_eglQueryDmaBufModifiersEXT = nullptr;
 #endif
+
+    mutable QMutex m_modifierCacheMutex;
+    mutable std::map<std::pair<EGLDisplay, DRMFormat>, std::vector<ModifierInfo>> m_modifierCache;
 };
 
 } // namespace QtMultimediaPrivate
