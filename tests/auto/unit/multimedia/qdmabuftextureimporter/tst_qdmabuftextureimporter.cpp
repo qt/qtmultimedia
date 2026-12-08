@@ -89,6 +89,8 @@ private slots:
     void importDmaBufTextures_exposesBothHandles_whenGivenUdmabufBackedNV12Planes();
     void importDmaBufTextures_failsRecoverablyWithoutWarning_whenPlanesAreExternalOnly();
     void isDmaBufModifierExternalOnly_returnsNullopt_whenModifierIsNotAdvertised();
+    void isDmaBufModifierExternalOnly_returnsSameResult_whenQueriedRepeatedly();
+    void isDmaBufModifierSupported_agreesWithExternalOnlyLookup_whenModifierIsAdvertised();
     void importDmaBufTextures_exposesSingleHandle_whenGivenUdmabufBackedNV12PlanesSingleImage();
     void importDmaBufTextures_failsRecoverably_whenFormatHasNoSingleImageFourcc();
     void createEglImageTextures_reportsCreationFailure_whenFdIsInvalid();
@@ -289,6 +291,75 @@ void tst_QDmaBufTextureImporter::
                     eglContext.eglDisplay(), DRMFormat::R8, unadvertisedModifier);
 
     QCOMPARE_EQ(externalOnly.has_value(), false);
+}
+
+void tst_QDmaBufTextureImporter::
+        isDmaBufModifierExternalOnly_returnsSameResult_whenQueriedRepeatedly()
+{
+    q23::expected<OffscreenGlRhi, QString> offscreenRhi = createOffscreenGlRhi();
+    if (!offscreenRhi)
+        QSKIP(qPrintable(u"Could not create an OpenGL ES2 QRhi backend on this system: "_s
+                         + offscreenRhi.error()));
+    auto &[fallbackSurface, rhi] = *offscreenRhi;
+
+    EglImageContext eglContext(rhi.get());
+    if (!eglContext.isValid())
+        QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
+              "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
+
+    const QEglImageFunctions &eglFunctions = QEglImageFunctions::instance();
+    const EGLDisplay display = eglContext.eglDisplay();
+
+    const std::optional<bool> first = eglFunctions.isDmaBufModifierExternalOesOnly(
+            display, DRMFormat::R8, DrmFormatModifierLinear);
+    const std::optional<bool> second = eglFunctions.isDmaBufModifierExternalOesOnly(
+            display, DRMFormat::R8, DrmFormatModifierLinear);
+    QCOMPARE_EQ(second, first);
+
+    eglFunctions.isDmaBufModifierExternalOesOnly(display, DRMFormat::NV12, DrmFormatModifierLinear);
+
+    const std::optional<bool> third = eglFunctions.isDmaBufModifierExternalOesOnly(
+            display, DRMFormat::R8, DrmFormatModifierLinear);
+    QCOMPARE_EQ(third, first);
+}
+
+void tst_QDmaBufTextureImporter::
+        isDmaBufModifierSupported_agreesWithExternalOnlyLookup_whenModifierIsAdvertised()
+{
+    q23::expected<OffscreenGlRhi, QString> offscreenRhi = createOffscreenGlRhi();
+    if (!offscreenRhi)
+        QSKIP(qPrintable(u"Could not create an OpenGL ES2 QRhi backend on this system: "_s
+                         + offscreenRhi.error()));
+    auto &[fallbackSurface, rhi] = *offscreenRhi;
+
+    EglImageContext eglContext(rhi.get());
+    if (!eglContext.isValid())
+        QSKIP("EGL DMABUF import is not available (no EGL display or missing GL extensions); "
+              "try running with QT_XCB_GL_INTEGRATION=xcb_egl");
+
+    const QEglImageFunctions &eglFunctions = QEglImageFunctions::instance();
+    const EGLDisplay display = eglContext.eglDisplay();
+
+    const std::optional<bool> linearExternalOnly = eglFunctions.isDmaBufModifierExternalOesOnly(
+            display, DRMFormat::R8, DrmFormatModifierLinear);
+    const std::optional<bool> linearSupported =
+            eglFunctions.isDmaBufModifierSupported(display, DRMFormat::R8, DrmFormatModifierLinear);
+    if (linearExternalOnly.has_value()) {
+        QVERIFY(linearSupported.has_value());
+        QCOMPARE_EQ(*linearSupported, true);
+    }
+
+    constexpr DRMModifier unadvertisedModifier{ 0x00ffeeddccbbaa99 };
+    QCOMPARE_EQ(
+            eglFunctions
+                    .isDmaBufModifierExternalOesOnly(display, DRMFormat::R8, unadvertisedModifier)
+                    .has_value(),
+            false);
+
+    const std::optional<bool> unadvertisedSupported =
+            eglFunctions.isDmaBufModifierSupported(display, DRMFormat::R8, unadvertisedModifier);
+    QCOMPARE_EQ(unadvertisedSupported.has_value(), linearSupported.has_value());
+    QCOMPARE_EQ(unadvertisedSupported.value_or(false), false);
 }
 
 void tst_QDmaBufTextureImporter::

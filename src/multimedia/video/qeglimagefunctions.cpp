@@ -7,12 +7,12 @@
 
 #include <QtCore/qloggingcategory.h>
 
+#include <mutex>
 #include <optional>
 #include <vector>
 
 #if defined(EGL_KHR_image)
 #  include <limits>
-#  include <mutex>
 #endif
 
 QT_BEGIN_NAMESPACE
@@ -180,30 +180,61 @@ EGLBoolean QEglImageFunctions::eglDestroyImage(EGLDisplay dpy, EGLImage image) c
     return EGL_FALSE;
 }
 
-std::optional<bool> QEglImageFunctions::isDmaBufModifierSupported(EGLDisplay display,
-                                                                  DRMFormat drmFormat,
-                                                                  DRMModifier modifier) const
+QSpan<const QEglImageFunctions::ModifierInfo>
+QEglImageFunctions::dmaBufModifiers([[maybe_unused]] EGLDisplay display,
+                                    [[maybe_unused]] DRMFormat drmFormat) const
 {
 #if defined(EGL_EXT_image_dma_buf_import_modifiers)
     if (!m_eglQueryDmaBufModifiersEXT)
-        return std::nullopt; // can't introspect
+        return {};
+
+    // Modifier support does not change while an EGLDisplay is alive. Entries are never erased or
+    // modified once inserted and std::map nodes are address-stable, so the returned span stays
+    // valid after the lock is released.
+    const std::lock_guard lock(m_modifierCacheMutex);
+    const auto [it, inserted] = m_modifierCache.try_emplace({ display, drmFormat });
+    std::vector<ModifierInfo> &modifiers = it->second;
+    if (!inserted)
+        return modifiers;
 
     const EGLint format = EGLint(qToUnderlying(drmFormat));
     EGLint numModifiers = 0;
-    if (!m_eglQueryDmaBufModifiersEXT(display, format, 0, nullptr, nullptr, &numModifiers)
-        || numModifiers <= 0)
-        return std::nullopt; // query unsupported
+    if (m_eglQueryDmaBufModifiersEXT(display, format, 0, nullptr, nullptr, &numModifiers)
+        && numModifiers > 0) {
+        std::vector<EGLuint64KHR> modifierValues(numModifiers);
+        std::vector<EGLBoolean> externalOnly(numModifiers);
+        if (m_eglQueryDmaBufModifiersEXT(display, format, numModifiers, modifierValues.data(),
+                                         externalOnly.data(), &numModifiers)) {
+            modifiers.reserve(modifierValues.size());
+            for (size_t i = 0; i < modifierValues.size(); ++i)
+                modifiers.push_back(ModifierInfo{
+                        DRMModifier(modifierValues[i]),
+                        externalOnly[i] == EGL_TRUE,
+                });
+        }
+    }
 
-    std::vector<EGLuint64KHR> modifiers(numModifiers);
-    if (!m_eglQueryDmaBufModifiersEXT(display, format, numModifiers, modifiers.data(), nullptr,
-                                      &numModifiers))
+    // A failed query leaves the entry empty, so it is not asked again.
+    return modifiers;
+#else
+    return {};
+#endif
+}
+
+std::optional<bool>
+QEglImageFunctions::isDmaBufModifierSupported([[maybe_unused]] EGLDisplay display,
+                                              [[maybe_unused]] DRMFormat drmFormat,
+                                              [[maybe_unused]] DRMModifier modifier) const
+{
+#if defined(EGL_EXT_image_dma_buf_import_modifiers)
+    const auto modifiers = dmaBufModifiers(display, drmFormat);
+    if (modifiers.empty())
         return std::nullopt;
 
-    return ranges::find(modifiers, EGLuint64KHR(qToUnderlying(modifier))) != modifiers.end();
+    return ranges::any_of(modifiers, [&](const ModifierInfo &info) {
+        return info.modifier == modifier;
+    });
 #else
-    Q_UNUSED(display);
-    Q_UNUSED(drmFormat);
-    Q_UNUSED(modifier);
     return std::nullopt;
 #endif
 }
@@ -214,25 +245,16 @@ QEglImageFunctions::isDmaBufModifierExternalOesOnly([[maybe_unused]] EGLDisplay 
                                                     [[maybe_unused]] DRMModifier modifier) const
 {
 #if defined(EGL_EXT_image_dma_buf_import_modifiers)
-    if (!m_eglQueryDmaBufModifiersEXT)
+    const QSpan modifiers = dmaBufModifiers(display, drmFormat);
+    if (modifiers.empty())
         return std::nullopt;
 
-    const EGLint format = EGLint(qToUnderlying(drmFormat));
-    EGLint numModifiers = 0;
-    if (!m_eglQueryDmaBufModifiersEXT(display, format, 0, nullptr, nullptr, &numModifiers)
-        || numModifiers <= 0)
-        return std::nullopt;
-
-    std::vector<EGLuint64KHR> modifiers(numModifiers);
-    std::vector<EGLBoolean> externalOnly(numModifiers);
-    if (!m_eglQueryDmaBufModifiersEXT(display, format, numModifiers, modifiers.data(),
-                                      externalOnly.data(), &numModifiers))
-        return std::nullopt;
-
-    const auto it = ranges::find(modifiers, qToUnderlying(modifier));
+    const auto it = ranges::find_if(modifiers, [&](const ModifierInfo &info) {
+        return info.modifier == modifier;
+    });
     if (it == modifiers.end())
         return std::nullopt;
-    return externalOnly[it - modifiers.begin()] == EGL_TRUE;
+    return it->externalOnly;
 #else
     return std::nullopt;
 #endif
