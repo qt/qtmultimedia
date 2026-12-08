@@ -8,9 +8,10 @@
 #include <QtCore/qscopeguard.h>
 
 extern "C" {
+#include <libavutil/error.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/samplefmt.h>
-#include <libavutil/error.h>
 
 #ifdef Q_OS_DARWIN
 #include <libavutil/hwcontext_videotoolbox.h>
@@ -306,6 +307,23 @@ AVColorRange toAvColorRange(QVideoFrameFormat::ColorRange colorRange)
     default:
         return AVCOL_RANGE_UNSPECIFIED;
     }
+}
+
+std::optional<float> maxNitsFromAvFrame(const AVFrame &frame)
+{
+    std::optional<float> maxNits;
+    for (const AVFrameSideData *sd : QSpan(frame.side_data, frame.nb_side_data)) {
+        // TODO: Longer term we might want to also support HDR10+ dynamic metadata
+        if (sd->type == AV_FRAME_DATA_MASTERING_DISPLAY_METADATA) {
+            auto *data = reinterpret_cast<AVMasteringDisplayMetadata *>(sd->data);
+            // max_luminance is a rational in cd/m2 (nits) already, valid with has_luminance
+            if (!data->has_luminance)
+                continue;
+            if (auto maybeLum = toReal(data->max_luminance))
+                maxNits = float(*maybeLum);
+        }
+    }
+    return maxNits;
 }
 
 AVHWDeviceContext* avFrameDeviceContext(const AVFrame* frame) {

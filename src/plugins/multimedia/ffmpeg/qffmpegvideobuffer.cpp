@@ -11,7 +11,6 @@
 extern "C" {
 #include <libavutil/pixdesc.h>
 #include <libavutil/hdr_dynamic_metadata.h>
-#include <libavutil/mastering_display_metadata.h>
 }
 
 QT_BEGIN_NAMESPACE
@@ -127,21 +126,7 @@ QVideoFrameFormat::ColorRange QFFmpegVideoBuffer::colorRange() const
 
 float QFFmpegVideoBuffer::maxNits()
 {
-    float maxNits = -1;
-    for (int i = 0; i < m_frame->nb_side_data; ++i) {
-        AVFrameSideData *sd = m_frame->side_data[i];
-        // TODO: Longer term we might want to also support HDR10+ dynamic metadata
-        if (sd->type == AV_FRAME_DATA_MASTERING_DISPLAY_METADATA) {
-            auto *data = reinterpret_cast<AVMasteringDisplayMetadata *>(sd->data);
-            // max_luminance is a rational in cd/m2 (nits) already, valid with has_luminance
-            if (!data->has_luminance)
-                continue;
-            auto maybeLum = QFFmpeg::toReal(data->max_luminance);
-            if (maybeLum)
-                maxNits = float(*maybeLum);
-        }
-    }
-    return maxNits;
+    return maxNitsFromAvFrame(*m_frame).value_or(-1.f);
 }
 
 QAbstractVideoBuffer::MapData QFFmpegVideoBuffer::map(QVideoFrame::MapMode mode)
