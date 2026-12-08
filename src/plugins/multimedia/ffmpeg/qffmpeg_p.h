@@ -331,6 +331,8 @@ QVideoFrameFormat::ColorRange fromAvColorRange(AVColorRange colorRange);
 
 AVColorRange toAvColorRange(QVideoFrameFormat::ColorRange colorRange);
 
+std::optional<float> maxNitsFromAvFrame(const AVFrame &);
+
 AVHWDeviceContext *avFrameDeviceContext(const AVFrame *frame);
 
 SwsContextUPtr createSwsContext(const QSize &srcSize, AVPixelFormat srcPixFmt, const QSize &dstSize,
