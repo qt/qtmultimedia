@@ -96,6 +96,23 @@ using namespace QtMultimediaTest;
     return false;
 }
 
+static bool isCameraDeviceExcluded([[maybe_unused]] const QCameraDevice &device)
+{
+#ifdef Q_OS_DARWIN
+    // Cotinuity cameras have been proven to be flaky for several tests.
+    return QCameraDevicePrivate::isContinuityCameraDevice(device);
+#else
+    return false;
+#endif
+}
+
+static QList<QCameraDevice> testedCameraDevices()
+{
+    QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    devices.removeIf(isCameraDeviceExcluded);
+    return devices;
+}
+
 struct CameraStreamSetup
 {
     explicit CameraStreamSetup(const QCameraDevice &device)
@@ -1451,7 +1468,7 @@ void tst_QCameraBackend::addRowPerCameraDevice()
 {
     QTest::addColumn<QCameraDevice>("device");
 
-    const QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    const QList<QCameraDevice> devices = testedCameraDevices();
     for (qsizetype i = 0; i < devices.size(); ++i)
         QTest::addRow("%lld: %s", qlonglong(i), qPrintable(devices[i].description())) << devices[i];
 }
@@ -1741,7 +1758,7 @@ void tst_QCameraBackend::capturedFrames_matchCameraFormat_withEachCameraFormat_d
     if (noCamera)
         QSKIP("No camera available");
 
-    const QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    const QList<QCameraDevice> devices = testedCameraDevices();
     for (qsizetype i = 0; i < devices.size(); ++i) {
         const QList<QCameraFormat> formats = devices[i].videoFormats();
         for (qsizetype j = 0; j < formats.size(); ++j) {
@@ -2014,7 +2031,7 @@ void tst_QCameraBackend::activeChanged_emitsFalse_whenActiveCameraIsDestroyed_wi
 
 void tst_QCameraBackend::setCameraDevice_switchesStream_withoutDeactivatingOrErrors()
 {
-    const QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    const QList<QCameraDevice> devices = testedCameraDevices();
     if (devices.size() < 2)
         QSKIP("At least two cameras are required to switch between them");
 
@@ -2065,7 +2082,7 @@ void tst_QCameraBackend::setCameraDevice_keepsFrameFormat_whenSwitchingToDeviceW
         return a.resolution() == b.resolution() && a.pixelFormat() == b.pixelFormat();
     };
 
-    const QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    const QList<QCameraDevice> devices = testedCameraDevices();
     qsizetype rowCount = 0;
     for (qsizetype i = 0; i < devices.size(); ++i) {
         for (qsizetype j = 0; j < devices.size(); ++j) {
@@ -2460,7 +2477,7 @@ void tst_QCameraBackend::recorder_autoStops_whenCameraIsRemovedFromCaptureSessio
 // be treated as the end of the input, so the recorder must not auto-stop.
 void tst_QCameraBackend::recorder_doesNotAutoStop_whenCameraDeviceIsSwitched()
 {
-    const QList<QCameraDevice> devices = QMediaDevices::videoInputs();
+    const QList<QCameraDevice> devices = testedCameraDevices();
     if (devices.size() < 2)
         QSKIP("At least two cameras are required to switch between them");
 

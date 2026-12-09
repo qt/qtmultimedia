@@ -114,6 +114,7 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
         info->id = QByteArray([[device uniqueID] UTF8String]);
         info->description = QString::fromNSString([device localizedName]);
         info->position = qAvfToQCameraDevicePosition([device position]);
+        info->isContinuityCamera = device.isContinuityCamera;
 
         qCDebug(qLcAvfVideoDevices) << "Handling camera info" << info->description
             << (info->isDefault ? "(default)" : "");
