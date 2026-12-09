@@ -65,12 +65,24 @@ public:
     QList<QSize> photoResolutions;
     QList<QCameraFormat> videoFormats;
 
+#ifdef Q_OS_DARWIN
+    bool isContinuityCamera = false;
+#endif
+
     static const QCameraDevicePrivate *handle(const QCameraDevice &device)
     {
         return device.d.data();
     }
 
     static QCameraDevicePrivate *handle(QCameraDevice &device) { return device.d.data(); }
+
+#ifdef Q_OS_DARWIN
+    static bool isContinuityCameraDevice(const QCameraDevice &device)
+    {
+        const QCameraDevicePrivate *d = handle(device);
+        return d && d->isContinuityCamera;
+    }
+#endif
 
     bool operator==(const QCameraDevicePrivate &other) const
     {
