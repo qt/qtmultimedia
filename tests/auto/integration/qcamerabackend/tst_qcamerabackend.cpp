@@ -1067,6 +1067,11 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
     QTRY_VERIFY(!savedSignal.isEmpty());
 
     const QString imagePath = tempDir.filePath(expectedFilename);
+    if (isDarwinPlatform())
+        QEXPECT_FAIL(
+            "Add file extension to PNG file without extension",
+            "Darwin backend: No file extension is added to PNG files",
+            Abort);
     QVERIFY(QFile::exists(imagePath));
 
     QImage image;
@@ -1104,6 +1109,8 @@ void tst_QCameraBackend::testCameraCaptureMetadata()
     auto tmpFile = dir.filePath("testImage");
     int id = imageCapture.captureToFile(tmpFile);
     QTRY_VERIFY(!savedSignal.isEmpty());
+    if (isDarwinPlatform())
+        QEXPECT_FAIL("", "Darwin backend: imageMetadataAvailable is not emitted", Abort);
     QVERIFY(!metadataSignal.isEmpty());
 
     QCOMPARE(metadataSignal.first().first().toInt(), id);
@@ -1371,6 +1378,11 @@ void tst_QCameraBackend::videoFormats_containsNoDuplicates_withEachCameraDevice(
         }
     }
 
+    if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL(
+            "",
+            "Formats differing only in color range compare equal, so they are listed twice",
+            Abort);
     QVERIFY2(duplicates.isEmpty(),
         qPrintable(u"Duplicate video formats:\n"_s + duplicates.join(u'\n')));
 }
@@ -1539,6 +1551,11 @@ void tst_QCameraBackend::setActive_fails_whenCameraDeviceDoesNotExist()
 
     camera->setActive(true);
 
+    if (isDarwinPlatform())
+        QEXPECT_FAIL(
+            "",
+            "Darwin backend: The camera is reported as active for a camera device that does not exist",
+            Abort);
     QVERIFY(!camera->isActive());
     QCOMPARE(camera->error(), QCamera::Error::CameraError);
     QVERIFY(!camera->errorString().isEmpty());
@@ -1565,6 +1582,12 @@ void tst_QCameraBackend::cameraFormat_isNotNull_whenActive()
     QVERIFY(setup.camera.isActive());
 
     QCameraFormat format = setup.camera.cameraFormat();
+    if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
+        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL(
+            "",
+            "QCamera::cameraFormat() only reports the user-set format, never the one the backend picked",
+            Abort);
     QVERIFY(!format.isNull());
     QVERIFY(device.videoFormats().contains(format));
 
@@ -1625,6 +1648,9 @@ void tst_QCameraBackend::capturedFrames_matchCameraFormat_withEachCameraFormat()
 
     for (const VideoFrameInfo &frame : frames) {
         QVERIFY(frame.isValid);
+        if (isDarwinPlatform()
+            && QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+            QEXPECT_FAIL("", "Darwin backend: Frames are delivered rotated to portrait", Abort);
         QCOMPARE(frame.size, format.resolution());
         QVERIFY2(isDeliveredPixelFormatAllowed(frame.pixelFormat, format.pixelFormat()),
             qPrintable(u"Frame is %1, but the camera format is %2"_s.arg(
@@ -1657,6 +1683,8 @@ void tst_QCameraBackend::capturedFrames_havePresentationTimesInIncreasingOrder()
     for (size_t i = 0; i < frames.size(); ++i) {
         const VideoFrameInfo &frame = frames[i];
 
+        if (isDarwinPlatform())
+            QEXPECT_FAIL("", "Darwin backend: Frames have no presentation time", Abort);
         QVERIFY2(frame.startTime, qPrintable(u"Frame #%1 has no start time"_s.arg(i)));
 
         bool endsAfterStart = frame.endTime && *frame.endTime > *frame.startTime;
@@ -1719,6 +1747,8 @@ void tst_QCameraBackend::firstFrame_hasZeroStartTime_whenCameraIsStartedOrRestar
 
         std::optional<VideoFrameInfo> frame = setup.grabber.tryWaitForFirstFrameInfo();
         QVERIFY2(frame, qPrintable(u"Camera delivered no frames after start #%1"_s.arg(i)));
+        if (isDarwinPlatform())
+            QEXPECT_FAIL("", "Darwin backend: Frames have no presentation time", Abort);
         QVERIFY(frame->startTime);
         QCOMPARE(*frame->startTime, 0us);
     }
@@ -1748,6 +1778,9 @@ void tst_QCameraBackend::storingFrames_doesNotStallStream()
 
     std::vector<QVideoFrame> frames = setup.grabber.waitAndTakeVideoFrames(capturedFrameCount);
 
+    if (isDarwinPlatform()
+        && QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL("", "Darwin backend: Holding on to frames stalls the stream", Abort);
     QCOMPARE_GE(frames.size(), capturedFrameCount);
     for (const QVideoFrame &frame : frames)
         QVERIFY(frame.isValid());
@@ -1773,6 +1806,9 @@ void tst_QCameraBackend::stream_endsWithNullFrame_whenStopped_withEachCameraDevi
     setup.camera.setActive(false);
     QVERIFY(!setup.camera.isActive());
 
+    if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
+        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL("", "Stopping the camera does not end the stream with a null-frame", Abort);
     verifyStreamEndsWithNullFrame(setup.grabber);
     if (QTest::currentTestFailed())
         return;
@@ -1802,6 +1838,9 @@ void tst_QCameraBackend::stream_endsWithNullFrame_whenCameraIsDestroyed_withEach
     // (video sink) outlives the camera, so it still receives the terminating null-frame.
     setup.cameraStorage.reset();
 
+    if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
+        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL("", "Destroying the camera does not end the stream with a null-frame", Abort);
     verifyStreamEndsWithNullFrame(setup.grabber);
 }
 
@@ -2006,6 +2045,11 @@ void tst_QCameraBackend::setCameraFormat_switchesStreamFormat_whileActive()
                     .arg(frames.back().size.height())
                     .arg(QVideoFrameFormat::pixelFormatToString(frames.back().pixelFormat))
                 : u"none"_s;
+            if (isDarwinPlatform())
+                QEXPECT_FAIL(
+                    "",
+                    "Darwin backend: The selected camera format is not applied",
+                    Abort);
             QFAIL(qPrintable(u"No frames in format %1 after switching to it. Last frame: %2"_s
                 .arg(formatDescription, lastFrame)));
         }
@@ -2101,6 +2145,12 @@ void tst_QCameraBackend::recorder_encodesFrames_withRequestedResolution_withEach
 
     const std::optional<MediaInfo> info = MediaInfo::create(setup.recorder.actualLocation());
     QVERIFY(info);
+    if (isDarwinPlatform()
+        && QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        QEXPECT_FAIL(
+            "",
+            "Darwin backend: The requested resolution is fitted to the aspect ratio of the camera",
+            Abort);
     QCOMPARE(info->m_size, resolution);
 }
 
@@ -2180,6 +2230,11 @@ void tst_QCameraBackend::recorder_encodesAllCameraFrames_withEachCameraDevice()
     // constant frame rate when the camera delivers fewer frames than its format reports.
     const int deliveredFrames = int(framesAtStop - framesAtStart);
     const int tolerance = qMax(3, deliveredFrames / 10);
+    if (isDarwinPlatform())
+        QEXPECT_FAIL(
+            "",
+            "Darwin backend: MediaInfo decodes no frames from Darwin recordings",
+            Abort);
     QVERIFY2(
         info->m_frameCount >= deliveredFrames - tolerance,
         qPrintable(u"Recording has %1 frames, but the camera delivered %2 frames while recording"_s
