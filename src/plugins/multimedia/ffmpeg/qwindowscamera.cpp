@@ -213,8 +213,15 @@ public:
         if (videoType) {
             if (setCameraReaderFormat(m_reader.Get(), videoType.Get())) {
                 m_frameFormat = { format.resolution(), format.pixelFormat() };
-                m_frameFormat.setColorRange(QCameraFormatPrivate::getColorRange(format));
-                m_frameFormat.setColorSpace(QCameraFormatPrivate::getColorSpace(format));
+
+                UINT32 nominalRange = 0;
+                if (SUCCEEDED(videoType->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &nominalRange)))
+                    m_frameFormat.setColorRange(QWMF::colorRangeFromNominalRange(nominalRange));
+
+                UINT32 yuvMatrix = 0;
+                if (SUCCEEDED(videoType->GetUINT32(MF_MT_YUV_MATRIX, &yuvMatrix)))
+                    m_frameFormat.setColorSpace(QWMF::colorSpaceFromMatrix(yuvMatrix));
+
                 m_videoFrameStride =
                         calculateVideoFrameStride(m_wmf, videoType.Get(), format.resolution().width());
             }
