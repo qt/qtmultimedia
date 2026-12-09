@@ -18,28 +18,32 @@
 #include <QtMultimedia/qcameradevice.h>
 #include <QtCore/private/qglobal_p.h>
 
+#include <cstdint>
+
 QT_BEGIN_NAMESPACE
 
 class QCameraFormatPrivate : public QSharedData
 {
 public:
+    enum class YuvMatrix : std::uint8_t {
+        Unknown,
+        Bt601,
+        Bt709,
+        Bt2020,
+        Other,
+    };
+
     QVideoFrameFormat::PixelFormat pixelFormat = QVideoFrameFormat::Format_Invalid;
     QSize resolution;
     float minFrameRate = 0;
     float maxFrameRate = 0;
     QVideoFrameFormat::ColorRange colorRange = QVideoFrameFormat::ColorRange_Unknown;
-    QVideoFrameFormat::ColorSpace colorSpace = QVideoFrameFormat::ColorSpace_Undefined;
+    YuvMatrix yuvMatrix = YuvMatrix::Unknown;
 
     static QVideoFrameFormat::ColorRange getColorRange(const QCameraFormat &format)
     {
         auto d = handle(format);
         return d ? d->colorRange : QVideoFrameFormat::ColorRange_Unknown;
-    }
-
-    static QVideoFrameFormat::ColorSpace getColorSpace(const QCameraFormat &format)
-    {
-        auto d = handle(format);
-        return d ? d->colorSpace : QVideoFrameFormat::ColorSpace_Undefined;
     }
 
     static const QCameraFormatPrivate *handle(const QCameraFormat &format)
