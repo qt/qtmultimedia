@@ -221,6 +221,24 @@ std::optional<GUID> containerForAudioFileFormat(QMediaFormat::FileFormat format)
     }
 }
 
+static QCameraFormatPrivate::YuvMatrix yuvMatrixFromMF(UINT32 yuvMatrix)
+{
+    using YuvMatrix = QCameraFormatPrivate::YuvMatrix;
+    switch (yuvMatrix) {
+    case MFVideoTransferMatrix_BT709:
+        return YuvMatrix::Bt709;
+    case MFVideoTransferMatrix_BT601:
+        return YuvMatrix::Bt601;
+    case MFVideoTransferMatrix_BT2020_10:
+    case MFVideoTransferMatrix_BT2020_12:
+        return YuvMatrix::Bt2020;
+    case MFVideoTransferMatrix_Unknown:
+        return YuvMatrix::Unknown;
+    default:
+        return YuvMatrix::Other;
+    }
+}
+
 std::optional<QCameraFormat> cameraFormatFromMediaType(IMFMediaType *mediaFormat)
 {
     GUID subtype = GUID_NULL;
@@ -237,11 +255,11 @@ std::optional<QCameraFormat> cameraFormatFromMediaType(IMFMediaType *mediaFormat
     if (SUCCEEDED(mediaFormat->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &nominalRange)))
         colorRange = colorRangeFromNominalRange(nominalRange);
 
-    UINT32 yuvMatrix = 0;
-    auto colorSpace = QVideoFrameFormat::ColorSpace_Undefined;
+    UINT32 mfYuvMatrix = 0;
+    auto yuvMatrix = QCameraFormatPrivate::YuvMatrix::Unknown;
 
-    if (SUCCEEDED(mediaFormat->GetUINT32(MF_MT_YUV_MATRIX , &yuvMatrix)))
-        colorSpace = colorSpaceFromMatrix(yuvMatrix);
+    if (SUCCEEDED(mediaFormat->GetUINT32(MF_MT_YUV_MATRIX, &mfYuvMatrix)))
+        yuvMatrix = yuvMatrixFromMF(mfYuvMatrix);
 
     UINT32 width = 0u;
     UINT32 height = 0u;
@@ -272,7 +290,7 @@ std::optional<QCameraFormat> cameraFormatFromMediaType(IMFMediaType *mediaFormat
     }
 
     auto *f = new QCameraFormatPrivate{
-        QSharedData(), pixelFormat, resolution, minFr, maxFr, colorRange, colorSpace,
+        QSharedData(), pixelFormat, resolution, minFr, maxFr, colorRange, yuvMatrix,
     };
     return f->create();
 }
