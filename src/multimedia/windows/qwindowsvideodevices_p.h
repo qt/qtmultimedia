@@ -20,8 +20,6 @@
 
 QT_BEGIN_NAMESPACE
 
-LRESULT QT_WIN_CALLBACK deviceNotificationWndProc(HWND, UINT, WPARAM, LPARAM);
-
 class QWindowsVideoDevices : public QPlatformVideoDevices
 {
 public:
@@ -37,8 +35,6 @@ private:
     HDEVNOTIFY m_videoDeviceNotification = nullptr;
 
     QWindowsMediaFoundation *m_wmf{ QWindowsMediaFoundation::instance() };
-
-    friend LRESULT QT_WIN_CALLBACK deviceNotificationWndProc(HWND, UINT, WPARAM, LPARAM);
 };
 
 
