@@ -15,6 +15,7 @@
 //
 
 #include <QtMultimedia/private/qcachedvalue_p.h>
+#include <QtMultimedia/private/qmultimediautils_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtMultimedia/qcameradevice.h>
 #include <QtMultimedia/qmediarecorder.h>
@@ -59,7 +60,8 @@ Q_SIGNALS:
 
 protected:
     QPlatformMediaIntegration *m_integration = nullptr;
-    mutable QCachedValue<QList<QCameraDevice>> m_videoInputs;
+    mutable QCachedValue<QList<QCameraDevice>, QtMultimediaPrivate::DeviceListsEqual<QCameraDevice>>
+            m_videoInputs;
 };
 
 QT_END_NAMESPACE
