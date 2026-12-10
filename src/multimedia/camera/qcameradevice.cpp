@@ -485,6 +485,15 @@ QList<QCameraFormat> QCameraDevice::videoFormats() const
     return d ? d->videoFormats : QList<QCameraFormat>{};
 }
 
+bool QCameraFormatPrivate::isIdentical(const QCameraFormatPrivate &a, const QCameraFormatPrivate &b)
+{
+    return a.pixelFormat == b.pixelFormat && a.resolution == b.resolution
+        && fuzzyCompareFrameRates(a.minFrameRate, b.minFrameRate)
+        && fuzzyCompareFrameRates(a.maxFrameRate, b.maxFrameRate)
+        && a.colorRange == b.colorRange && a.yuvMatrix == b.yuvMatrix
+        && a.colorPrimaries == b.colorPrimaries && a.transferFunction == b.transferFunction;
+}
+
 QCameraDevice::QCameraDevice(QCameraDevicePrivate *p)
     : d(p)
 {}
