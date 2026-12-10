@@ -17,6 +17,7 @@
 
 #include <QtMultimedia/private/qpipewire_audiodevicemonitor_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
+#include <QtMultimedia/private/qpipewire_registry_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
 #include <QtMultimedia/private/qpipewire_instance_p.h>
 #include <QtCore/qglobal.h>
@@ -31,7 +32,7 @@ namespace QtPipeWire {
 
 struct QPipewireAudioStream;
 
-class QAudioContextManager
+class QAudioContextManager : private QPipewireRegistryObserver
 {
 public:
     QAudioContextManager();
@@ -71,18 +72,13 @@ private:
     PwCoreConnectionHandle m_coreConnection;
 
     // device monitor
-    PwRegistryHandle m_registry;
-    spa_hook m_registryListener{};
-    std::unique_ptr<QAudioDeviceMonitor> m_deviceMonitor;
+    std::optional<QPipewireRegistry> m_registry;
+    std::optional<QAudioDeviceMonitor> m_deviceMonitor;
 
     void startDeviceMonitor();
     void stopDeviceMonitor();
-    static void objectAddedCb(void *data, uint32_t id, uint32_t permissions, const char *type,
-                              uint32_t version, const struct spa_dict *props);
-    static void objectRemovedCb(void *data, uint32_t id);
-    void objectAdded(ObjectId id, uint32_t permissions, PipewireRegistryType, uint32_t version,
-                     const spa_dict &props);
-    void objectRemoved(ObjectId id);
+    void objectAdded(const RegistryObject &) override;
+    void objectRemoved(ObjectId) override;
 
     // default metadata object
     void startListenDefaultMetadataObject(ObjectId, uint32_t version);
