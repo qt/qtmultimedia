@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <iterator>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using QtMultimediaPrivate::IteratorFacade;
 
 namespace {

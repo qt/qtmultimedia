@@ -7,6 +7,7 @@
 
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 namespace {
 

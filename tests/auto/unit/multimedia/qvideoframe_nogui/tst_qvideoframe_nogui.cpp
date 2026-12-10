@@ -4,6 +4,7 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/qvideoframe.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 class tst_qvideoframe_nogui : public QObject
 {

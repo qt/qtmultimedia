@@ -7,6 +7,8 @@
 #include <QtMultimedia/private/qmemoryvideobuffer_p.h>
 #include <QtMultimedia/private/qvideoframe_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using BufferPtr = std::shared_ptr<QAbstractVideoBuffer>;
 
 class tst_QVideoBuffers : public QObject

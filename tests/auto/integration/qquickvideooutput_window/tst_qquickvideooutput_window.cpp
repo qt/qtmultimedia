@@ -16,6 +16,8 @@
 
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class QtTestVideoObject : public QObject
 {
     Q_OBJECT

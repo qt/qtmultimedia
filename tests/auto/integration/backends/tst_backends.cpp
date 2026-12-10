@@ -6,6 +6,8 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qsysinfo.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_backends : public QObject
 {
     Q_OBJECT

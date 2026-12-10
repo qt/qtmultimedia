@@ -6,6 +6,8 @@
 #include <QtMultimedia/qaudio.h>
 #include <QtMultimedia/qaudiodevice.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 // Adds an enum, and the stringized version
 #define ADD_ENUM_TEST(x) \
     QTest::newRow(#x) \

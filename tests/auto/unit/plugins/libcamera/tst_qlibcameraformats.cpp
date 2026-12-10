@@ -22,6 +22,8 @@
 #include <map>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 using namespace libcamera;
 using namespace QLibCamera;

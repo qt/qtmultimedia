@@ -8,6 +8,7 @@
 
 #include <map>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 using namespace QtVideo;
 

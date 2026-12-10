@@ -14,6 +14,8 @@
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 #include <QtGui/qguiapplication.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 QT_USE_NAMESPACE

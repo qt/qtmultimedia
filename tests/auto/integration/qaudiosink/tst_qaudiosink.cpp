@@ -33,6 +33,8 @@
 #include <atomic>
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_WARNING_DISABLE_DEPRECATED; // Tests use QWaveDecoder
 
 using namespace Qt::StringLiterals;

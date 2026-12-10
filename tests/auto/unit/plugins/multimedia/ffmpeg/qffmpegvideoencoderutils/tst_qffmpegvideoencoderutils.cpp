@@ -16,6 +16,8 @@ extern "C" {
 #include <algorithm>
 #include <optional>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QFFmpeg;
 using namespace Qt::Literals;
 

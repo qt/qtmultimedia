@@ -7,6 +7,8 @@
 #include <QtMultimedia/private/qvideotexturehelper_p.h>
 #include <QtCore/qbytearray.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 struct ColorSpaceCoeff
 {
     float a;

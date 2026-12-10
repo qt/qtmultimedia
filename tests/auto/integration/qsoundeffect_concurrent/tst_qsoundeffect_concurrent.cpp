@@ -15,6 +15,8 @@
 #include <array>
 #include <chrono>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace std::chrono_literals;
 
 

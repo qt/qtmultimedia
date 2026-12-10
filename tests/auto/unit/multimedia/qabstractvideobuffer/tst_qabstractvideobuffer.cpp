@@ -5,6 +5,8 @@
 #include <QtMultimedia/private/qhwvideobuffer_p.h>
 #include <QtGui/rhi/qrhi.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QAbstractVideoBuffer : public QObject
 {
     Q_OBJECT

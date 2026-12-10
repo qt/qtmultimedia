@@ -4,6 +4,8 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/private/qpipewire_videoformat_support_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtPipeWire;
 
 class tst_QPipeWireVideoFormatSupport : public QObject

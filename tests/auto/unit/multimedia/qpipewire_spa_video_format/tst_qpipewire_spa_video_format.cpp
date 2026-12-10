@@ -12,6 +12,8 @@
 
 #include <array>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtPipeWire;
 
 namespace {

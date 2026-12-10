@@ -12,6 +12,8 @@
 #include <QtCore/qsemaphore.h>
 #include <QtCore/qthread.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 #if __cplusplus > 201703L
 #  define QT_SET_HAS_CONTAINS
 #endif
@@ -19,7 +21,6 @@
 using namespace Qt::Literals;
 using namespace std::chrono_literals;
 
-// NOLINTBEGIN(readability-convert-member-functions-to-static)
 // NOLINTBEGIN(readability-redundant-access-specifiers)
 
 using QtMultimediaPrivate::QRtAudioEngine;

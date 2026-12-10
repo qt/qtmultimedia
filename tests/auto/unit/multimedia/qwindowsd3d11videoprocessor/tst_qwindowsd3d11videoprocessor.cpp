@@ -11,6 +11,8 @@
 
 #include <QtCore/private/qsystemerror_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using QWindowsD3D11VideoProcessor = QtMultimediaPrivate::QWindowsD3D11VideoProcessor;
 
 #define QVERIFYCOMRESULT(comresult) \

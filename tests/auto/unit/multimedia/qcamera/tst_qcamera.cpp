@@ -19,6 +19,8 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qobject.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 Q_ENABLE_MOCK_MULTIMEDIA_PLUGIN
 
 class tst_QCamera: public QObject

@@ -17,6 +17,8 @@
 #include <QtQml/qqmlengine.h>
 #include <QtCore/qobject.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 void presentDummyFrame(QVideoSink *sink, const QSize &size)
 {
     if (sink) {

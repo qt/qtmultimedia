@@ -11,6 +11,8 @@
 
 #include <random>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace {
 template<typename T>
 QSpan<const T> asSpan(const QByteArray &ba)
@@ -19,8 +21,6 @@ QSpan<const T> asSpan(const QByteArray &ba)
              ba.size() / qsizetype(sizeof(T)) };
 }
 } // unnamed namespace
-
-// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 class tst_QAudioHelpers : public QObject
 {

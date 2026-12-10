@@ -11,6 +11,8 @@
 
 #include <optional>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace {
 
 // The device populations these cases model, both dumped through IMFSourceReader.

@@ -20,6 +20,8 @@
 
 #include <thread>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_BEGIN_NAMESPACE
 
 namespace {

@@ -9,6 +9,7 @@ extern "C" {
 #include "libavutil/mathematics.h"
 }
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 class tst_qffmpegmath : public QObject
 {

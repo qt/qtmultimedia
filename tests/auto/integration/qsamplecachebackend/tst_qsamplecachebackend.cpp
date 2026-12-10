@@ -7,6 +7,8 @@
 #include <QtCore/qfile.h>
 #include <QtCore/qoperatingsystemversion.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::Literals;
 
 class tst_QSampleCacheBackend : public QObject

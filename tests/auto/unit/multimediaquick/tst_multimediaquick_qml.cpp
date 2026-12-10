@@ -11,6 +11,8 @@
 #include "tst_multimediaquick_qml_screencapturehelper.h"
 #include "tst_multimediaquick_qml_testhelper.h"
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 Q_ENABLE_MOCK_MULTIMEDIA_PLUGIN

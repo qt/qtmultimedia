@@ -17,6 +17,9 @@
 #include <QtCore/qthread.h>
 #ifdef Q_OS_ANDROID
 #include <QtCore/qcoreapplication_platform.h>
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 #endif
 
 class tst_QAudioDeviceBackend : public QObject

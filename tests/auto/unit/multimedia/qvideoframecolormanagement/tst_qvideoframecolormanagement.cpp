@@ -20,6 +20,8 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qset.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_BEGIN_NAMESPACE
 
 using namespace QtMultimediaPrivate;

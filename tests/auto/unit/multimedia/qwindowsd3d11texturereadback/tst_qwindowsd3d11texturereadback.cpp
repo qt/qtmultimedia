@@ -12,6 +12,8 @@
 
 #include <QtCore/private/qsystemerror_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 
 // Helper macro to verify q23::expected<T, HRESULT>

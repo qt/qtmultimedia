@@ -9,6 +9,8 @@
 #include <QtCore/qobject.h>
 #include <QtCore/private/qsystemerror_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace std::chrono_literals;
 using QWindowsD3D11TextureBridge = QtMultimediaPrivate::QWindowsD3D11TextureBridge;
 

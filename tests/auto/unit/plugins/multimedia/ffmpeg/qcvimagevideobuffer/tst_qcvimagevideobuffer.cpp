@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QCVImageVideoBuffer : public QObject
 {
     Q_OBJECT

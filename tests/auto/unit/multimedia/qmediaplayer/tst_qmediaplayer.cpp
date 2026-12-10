@@ -18,6 +18,8 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qobject.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace std::chrono_literals;
 
 

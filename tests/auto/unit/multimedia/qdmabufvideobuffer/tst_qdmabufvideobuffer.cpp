@@ -18,6 +18,8 @@
 #include <QtCore/qspan.h>
 #include <QtCore/private/quniquehandle_types_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 
 namespace {

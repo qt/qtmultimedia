@@ -15,6 +15,8 @@
 #include <new>
 #include <thread>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QFFmpeg;
 using namespace std::chrono_literals;
 

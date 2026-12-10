@@ -6,6 +6,8 @@
 #include <QtMultimedia/private/qaudiobuffer_support_p.h>
 #include <QtCore/qstring.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QAudioBuffer : public QObject
 {
     Q_OBJECT

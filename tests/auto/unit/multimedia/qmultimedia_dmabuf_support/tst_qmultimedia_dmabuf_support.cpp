@@ -11,6 +11,8 @@
 
 #include <cstring>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 
 class tst_QMultimediaDmaBufSupport : public QObject

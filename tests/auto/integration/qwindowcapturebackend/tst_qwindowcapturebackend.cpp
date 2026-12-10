@@ -33,6 +33,8 @@
 #include <tuple>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace ranges = QtMultimediaPrivate::ranges;
 
 using std::chrono::duration_cast;

@@ -10,6 +10,8 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qdiriterator.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 

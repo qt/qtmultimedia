@@ -5,6 +5,8 @@
 
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 QString TestHelper::mediaBackendName()

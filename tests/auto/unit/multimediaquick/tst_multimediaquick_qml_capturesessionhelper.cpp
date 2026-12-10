@@ -3,6 +3,8 @@
 
 #include "tst_multimediaquick_qml_capturesessionhelper.h"
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 bool CaptureSessionHelper::implicitlyConvertibleToQMediaCaptureSession(

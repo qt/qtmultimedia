@@ -9,6 +9,8 @@
 #include <QtMultimedia/qaudiodecoder.h>
 #include <QtCore/qstring.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 
