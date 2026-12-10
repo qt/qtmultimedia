@@ -25,6 +25,27 @@ QT_BEGIN_NAMESPACE
 class QCameraFormatPrivate : public QSharedData
 {
 public:
+    enum class ColorPrimaries : std::uint8_t {
+        Unknown,
+        Bt709,
+        Bt601,
+        Bt2020,
+        DisplayP3,
+        Other,
+    };
+
+    enum class TransferFunction : std::uint8_t {
+        Unknown,
+        Srgb,
+        Bt709,
+        Smpte240m,
+        Hlg,
+        Pq,
+        AppleLog,
+        Linear,
+        Other,
+    };
+
     enum class YuvMatrix : std::uint8_t {
         Unknown,
         Bt601,
@@ -39,6 +60,11 @@ public:
     float maxFrameRate = 0;
     QVideoFrameFormat::ColorRange colorRange = QVideoFrameFormat::ColorRange_Unknown;
     YuvMatrix yuvMatrix = YuvMatrix::Unknown;
+    ColorPrimaries colorPrimaries = ColorPrimaries::Unknown;
+    TransferFunction transferFunction = TransferFunction::Unknown;
+
+    Q_MULTIMEDIA_EXPORT static bool isIdentical(const QCameraFormatPrivate &a,
+                                                const QCameraFormatPrivate &b);
 
     static QVideoFrameFormat::ColorRange getColorRange(const QCameraFormat &format)
     {
