@@ -12,7 +12,12 @@
 
 #include <fcntl.h>
 #include <linux/memfd.h>
-#include <linux/udmabuf.h>
+#if __has_include(<linux/udmabuf.h>)
+#  include <linux/udmabuf.h>
+#  define HAVE_UDMABUF 1
+#else
+#  define HAVE_UDMABUF 0
+#endif
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -41,8 +46,10 @@ QUniqueFileDescriptorHandle createUdmabufTestMemfd(const QByteArray &data, quint
     return memfd;
 }
 
-QUniqueFileDescriptorHandle createUdmabufFd(const QUniqueFileDescriptorHandle &memFd, quint64 size)
+QUniqueFileDescriptorHandle createUdmabufFd([[maybe_unused]] const QUniqueFileDescriptorHandle &memFd, 
+                                            [[maybe_unused]] quint64 size)
 {
+#if HAVE_UDMABUF
     QUniqueFileDescriptorHandle device{
         ::open("/dev/udmabuf", O_RDWR),
     };
@@ -60,11 +67,18 @@ QUniqueFileDescriptorHandle createUdmabufFd(const QUniqueFileDescriptorHandle &m
         QtMultimediaPrivate::qt_safe_ioctl(device.get(), UDMABUF_CREATE, &create),
     };
     return dmabufFd;
+#else
+    return {};
+#endif
 }
 
 bool canUseUdmabuf()
 {
+#if HAVE_UDMABUF
     return ::access("/dev/udmabuf", R_OK | W_OK) == 0;
+#else
+    return false;
+#endif
 }
 
 QT_END_NAMESPACE
