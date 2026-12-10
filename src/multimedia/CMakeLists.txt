@@ -313,6 +313,7 @@ if (QT_FEATURE_pipewire)
             pipewire/qpipewire_cameradevices.cpp            pipewire/qpipewire_cameradevices_p.h
             pipewire/qpipewire_cameranode.cpp               pipewire/qpipewire_cameranode_p.h
             pipewire/qpipewire_instance.cpp                 pipewire/qpipewire_instance_p.h
+            pipewire/qpipewire_metadatamonitor.cpp          pipewire/qpipewire_metadatamonitor_p.h
             pipewire/qpipewire_propertydict.cpp             pipewire/qpipewire_propertydict_p.h
             pipewire/qpipewire_registry.cpp                 pipewire/qpipewire_registry_p.h
             pipewire/qpipewire_registry_support.cpp         pipewire/qpipewire_registry_support_p.h

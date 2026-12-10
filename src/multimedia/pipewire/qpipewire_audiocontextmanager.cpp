@@ -10,8 +10,6 @@
 #include <QtCore/qdebug.h>
 #include <QtCore/qsemaphore.h>
 
-#include <pipewire/extensions/metadata.h>
-
 #include <system_error>
 
 #if !PW_CHECK_VERSION(0, 3, 75)
@@ -50,13 +48,13 @@ QAudioContextManager::QAudioContextManager()
 QAudioContextManager::~QAudioContextManager()
 {
     if (isConnected()) {
-        stopListenDefaultMetadataObject();
         stopDeviceMonitor();
         stopActiveStreams();
     }
 
     m_pwInstance->runWithEventLoopLock([&] {
         m_deviceMonitor.reset();
+        m_defaultMetadataMonitor.reset();
         m_registry.reset();
         m_coreConnection.reset();
     });
@@ -95,11 +93,6 @@ pw_loop *QAudioContextManager::getEventLoop()
 PwNodeHandle QAudioContextManager::bindNode(ObjectId id)
 {
     return m_registry->bindNode(id);
-}
-
-PwMetadataHandle QAudioContextManager::bindMetadata(ObjectId id)
-{
-    return m_registry->bindMetadata(id);
 }
 
 void QAudioContextManager::syncRegistry()
@@ -144,14 +137,6 @@ void QAudioContextManager::objectAdded(const RegistryObject &object)
         return m_deviceMonitor->objectAdded(object.id, object.permissions, object.type,
                                             object.version, object.props);
 
-    case PipewireRegistryType::Metadata: {
-        const char *name = spa_dict_lookup(&object.props, PW_KEY_METADATA_NAME);
-        if (name == std::string_view("default"))
-            // the "default" metadata will inform us about the "default" device
-            return startListenDefaultMetadataObject(object.id, object.version);
-        return;
-    }
-
     default:
         return;
     }
@@ -162,109 +147,23 @@ void QAudioContextManager::objectRemoved(ObjectId id)
     m_deviceMonitor->objectRemoved(id);
 }
 
-void QAudioContextManager::startListenDefaultMetadataObject(ObjectId id, uint32_t version)
+void QAudioContextManager::defaultDeviceChanged(DefaultDeviceKind kind,
+                                                std::optional<QByteArray> name)
 {
-    if (m_defaultMetadataObject) {
-        qWarning(lcPipewireRegistry) << "metadata already registered";
+    std::variant<QByteArray, QAudioDeviceMonitor::NoDefaultDeviceType> device =
+            QAudioDeviceMonitor::NoDefaultDevice;
+    if (name)
+        device = std::move(*name);
+
+    switch (kind) {
+    case DefaultDeviceKind::AudioSource:
+        return m_deviceMonitor->setDefaultAudioSource(std::move(device));
+    case DefaultDeviceKind::AudioSink:
+        return m_deviceMonitor->setDefaultAudioSink(std::move(device));
+    case DefaultDeviceKind::VideoSource:
         return;
     }
-
-    if (version < PW_VERSION_METADATA) {
-        Q_UNLIKELY_BRANCH;
-        qWarning(lcPipewireRegistry)
-                << "metadata version too old, cannot listen to default metadata object";
-        return;
-    }
-
-    static constexpr pw_metadata_events metadata_events = {
-        .version = PW_VERSION_METADATA_EVENTS,
-        .property = [](void *data, uint32_t subject, const char *key, const char *type,
-                       const char *value) -> int {
-        auto *self = reinterpret_cast<QAudioContextManager *>(data);
-
-        return self->handleDefaultMetadataObjectEvent(
-                ObjectId{
-                        subject,
-                },
-                MetadataRecord{
-                        .key = key,
-                        .type = type,
-                        .value = value,
-                });
-    },
-    };
-
-    m_defaultMetadataObject = bindMetadata(id);
-    if (!m_defaultMetadataObject) {
-        qFatal() << "cannot bind to metadata";
-        return;
-    }
-
-    int status = pw_metadata_add_listener(m_defaultMetadataObject.get(),
-                                          &m_defaultMetadataObjectListener, &metadata_events, this);
-    if (status < 0)
-        qFatal() << "Failed to add listener" << make_error_code(-status).message();
-}
-
-void QAudioContextManager::stopListenDefaultMetadataObject()
-{
-    if (!m_defaultMetadataObject)
-        return;
-
-    m_pwInstance->runWithEventLoopLock([&] {
-        spa_hook_remove(&m_defaultMetadataObjectListener);
-        m_defaultMetadataObject.reset();
-    });
-}
-
-int QAudioContextManager::handleDefaultMetadataObjectEvent(ObjectId subject,
-                                                           const MetadataRecord &record)
-{
-    using namespace std::string_view_literals;
-
-    qCDebug(lcPipewireRegistry) << "metadata for" << subject << " - " << record.key << record.type
-                                << record.value;
-
-    if (subject != ObjectId{ PW_ID_CORE })
-        return 0;
-
-    if (record.key == nullptr) {
-        // "NULL clears all metadata for the subject"
-        m_deviceMonitor->setDefaultAudioSource(QAudioDeviceMonitor::NoDefaultDevice);
-        m_deviceMonitor->setDefaultAudioSink(QAudioDeviceMonitor::NoDefaultDevice);
-        return 0;
-    }
-
-    auto extractName = [&]() -> std::optional<QByteArray> {
-        if (record.type != "Spa:String:JSON"sv)
-            return std::nullopt;
-        return jsonParseObjectName(record.value);
-    };
-
-    if (record.key == "default.audio.source"sv) {
-        if (record.value) {
-            std::optional<QByteArray> name = extractName();
-            if (name)
-                m_deviceMonitor->setDefaultAudioSource(std::move(*name));
-        } else {
-            m_deviceMonitor->setDefaultAudioSource(QAudioDeviceMonitor::NoDefaultDevice);
-        }
-
-        return 0;
-    }
-
-    if (record.key == "default.audio.sink"sv) {
-        if (record.value) {
-            std::optional<QByteArray> name = extractName();
-            if (name)
-                m_deviceMonitor->setDefaultAudioSink(std::move(*name));
-        } else {
-            m_deviceMonitor->setDefaultAudioSink(QAudioDeviceMonitor::NoDefaultDevice);
-        }
-        return 0;
-    }
-
-    return 0;
+    Q_UNREACHABLE();
 }
 
 void QAudioContextManager::stopActiveStreams()
@@ -281,6 +180,9 @@ void QAudioContextManager::startDeviceMonitor()
 {
     m_registry.emplace(m_coreConnection.get());
     m_registry->addObserver(*this);
+
+    // the "default" metadata informs us about the "default" devices
+    m_defaultMetadataMonitor.emplace(*m_registry, "default", m_defaultDeviceTracker);
 }
 
 void QAudioContextManager::stopDeviceMonitor()
@@ -290,6 +192,7 @@ void QAudioContextManager::stopDeviceMonitor()
 
     m_pwInstance->runWithEventLoopLock([&] {
         m_deviceMonitor->clearAllObservers();
+        m_defaultMetadataMonitor.reset();
         m_registry.reset();
     });
 }

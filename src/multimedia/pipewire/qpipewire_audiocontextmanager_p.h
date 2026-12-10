@@ -16,6 +16,7 @@
 //
 
 #include <QtMultimedia/private/qpipewire_audiodevicemonitor_p.h>
+#include <QtMultimedia/private/qpipewire_metadatamonitor_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
 #include <QtMultimedia/private/qpipewire_registry_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
@@ -32,7 +33,8 @@ namespace QtPipeWire {
 
 struct QPipewireAudioStream;
 
-class QAudioContextManager : private QPipewireRegistryObserver
+class QAudioContextManager final : private QPipewireRegistryObserver,
+                                   private QPipewireDefaultDeviceObserver
 {
 public:
     QAudioContextManager();
@@ -56,7 +58,6 @@ public:
     static pw_loop *getEventLoop();
 
     PwNodeHandle bindNode(ObjectId);
-    PwMetadataHandle bindMetadata(ObjectId);
 
     void syncRegistry();
 
@@ -73,6 +74,8 @@ private:
 
     // device monitor
     std::optional<QPipewireRegistry> m_registry;
+    QPipewireDefaultDeviceTracker m_defaultDeviceTracker{ *this };
+    std::optional<QPipewireMetadataMonitor> m_defaultMetadataMonitor;
     std::optional<QAudioDeviceMonitor> m_deviceMonitor;
 
     void startDeviceMonitor();
@@ -80,20 +83,7 @@ private:
     void objectAdded(const RegistryObject &) override;
     void objectRemoved(ObjectId) override;
 
-    // default metadata object
-    void startListenDefaultMetadataObject(ObjectId, uint32_t version);
-    void stopListenDefaultMetadataObject();
-    struct MetadataRecord
-    {
-        const char *key;
-        const char *type;
-        const char *value;
-    };
-
-    int handleDefaultMetadataObjectEvent(ObjectId subject, const MetadataRecord &);
-
-    PwMetadataHandle m_defaultMetadataObject;
-    spa_hook m_defaultMetadataObjectListener{};
+    void defaultDeviceChanged(DefaultDeviceKind, std::optional<QByteArray> name) override;
 
     QMutex m_activeStreamMutex;
     std::set<std::shared_ptr<QPipewireAudioStream>> m_activeStreams;
