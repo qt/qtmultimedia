@@ -53,6 +53,9 @@ public:
     // Takes a GraphicsInfo.api value.
     [[nodiscard]] Q_INVOKABLE QString graphicsApiName(int api) const;
 
+    // Takes a QVideoFrameFormat::PixelFormat value, which is not exposed to QML.
+    [[nodiscard]] Q_INVOKABLE QString pixelFormatName(int pixelFormat) const;
+
     [[nodiscard]] static QStringList graphicsApiNames();
     [[nodiscard]] static QString graphicsApiDisplayName(int api);
 
