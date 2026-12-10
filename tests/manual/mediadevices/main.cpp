@@ -208,8 +208,18 @@ static void reportDeviceListChange(QTextStream &out, QLatin1StringView label,
     }
     // defaultAudioInput/Output/VideoInput notify via these same *Changed
     // signals, so a pure default-device switch reports no added/removed ids.
-    if (!any)
-        out << "  (no additions/removals -- likely a default-device change)" << Qt::endl;
+    if (!any) {
+        bool hasDefault = false;
+        for (const auto &device : current) {
+            if (!device.isDefault())
+                continue;
+            out << "  Default device changed to: " << device.description() << " ("
+                << QString::fromLatin1(device.id()) << ")" << Qt::endl;
+            hasDefault = true;
+        }
+        if (!hasDefault)
+            out << "  (no additions/removals, and no device is the default)" << Qt::endl;
+    }
     out << Qt::endl;
 
     previous = current;
