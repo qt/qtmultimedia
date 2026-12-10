@@ -3,6 +3,7 @@
 
 #include "qtmultimediaprivateqmlhelper.h"
 
+#include <QtMultimedia/qvideoframeformat.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 #include <QtCore/qsettings.h>
 #include <QtQuick/qquickwindow.h>
@@ -151,6 +152,15 @@ void QtMultimediaPrivateQmlHelper::setPreferredGraphicsApi(const QString &api)
 QString QtMultimediaPrivateQmlHelper::graphicsApiName(int api) const
 {
     return graphicsApiDisplayName(api);
+}
+
+QString QtMultimediaPrivateQmlHelper::pixelFormatName(int pixelFormat) const
+{
+    QString name = QVideoFrameFormat::pixelFormatToString(
+        QVideoFrameFormat::PixelFormat(pixelFormat));
+    if (name.isEmpty())
+        return u"Unrecognized pixel format (%1)"_s.arg(pixelFormat);
+    return name;
 }
 
 QString QtMultimediaPrivateQmlHelper::graphicsApiDisplayName(int api)
