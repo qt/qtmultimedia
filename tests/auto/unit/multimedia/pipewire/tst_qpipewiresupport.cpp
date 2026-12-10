@@ -24,6 +24,8 @@
 
 #include <cerrno>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 #ifndef PW_KEY_DEVICE_SYSFS_PATH
 #  define PW_KEY_DEVICE_SYSFS_PATH "device.sysfs.path"
 #endif
@@ -33,8 +35,6 @@
 
 QT_USE_NAMESPACE
 using namespace QtPipeWire;
-
-// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 namespace {
 

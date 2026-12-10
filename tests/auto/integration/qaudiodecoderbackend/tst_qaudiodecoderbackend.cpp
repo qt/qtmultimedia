@@ -13,6 +13,8 @@
 #include <optional>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace {
 
 constexpr char TEST_FILE_NAME[] = "testdata/test.wav";

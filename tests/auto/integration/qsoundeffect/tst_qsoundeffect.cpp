@@ -13,6 +13,9 @@
 #include <QtMultimedia/private/qsamplecache_p.h>
 #include <QtMultimedia/private/qsoundeffectsynchronous_p.h>
 #include <QtMultimedia/private/qsoundeffectwithplayer_p.h>
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 #ifdef Q_OS_MACOS
 #  include <QtMultimediaTestLib/private/qcoreaudioaggregatedevice_p.h>
 #  include <QtCore/quuid.h>

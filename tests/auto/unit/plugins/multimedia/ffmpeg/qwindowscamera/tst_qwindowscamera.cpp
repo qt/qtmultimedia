@@ -6,6 +6,8 @@
 #include <QtMultimedia/private/qcameradevice_p.h>
 #include <QtCore/qobject.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QFFmpeg;
 
 namespace {

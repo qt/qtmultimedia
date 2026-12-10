@@ -6,6 +6,8 @@
 
 #include <private/qaudio_parsing_support_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 using namespace Qt::StringLiterals;

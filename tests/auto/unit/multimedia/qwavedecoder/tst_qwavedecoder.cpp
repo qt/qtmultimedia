@@ -9,6 +9,8 @@
 #include <QtNetwork/qnetworkreply.h>
 #include <QtNetwork/qnetworkrequest.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_WARNING_DISABLE_DEPRECATED; // QWaveDecoder is deprecated
 
 class tst_QWaveDecoder : public QObject

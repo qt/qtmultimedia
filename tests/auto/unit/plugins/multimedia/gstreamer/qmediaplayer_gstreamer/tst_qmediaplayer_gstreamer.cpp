@@ -8,6 +8,8 @@
 #include <QtMultimedia/private/qmediaplayer_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::Literals;
 
 QGStreamerInterface *tst_QMediaPlayerGStreamer::gstInterface()

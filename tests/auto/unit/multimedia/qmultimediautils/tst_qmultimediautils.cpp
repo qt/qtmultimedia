@@ -7,6 +7,8 @@
 #include <QtMultimedia/private/qmultimediautils_p.h>
 #include <QtCore/qdebug.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 #ifdef Q_OS_APPLE
 #  include <QtMultimedia/private/qapple_utils_p.h>
 #  include <CoreAudioTypes/CoreAudioBaseTypes.h>

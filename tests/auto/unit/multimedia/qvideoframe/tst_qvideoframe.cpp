@@ -18,6 +18,8 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qset.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_WARNING_DISABLE_DEPRECATED; // Tests use deprecated QVideoFrame::HandleType
 
 // Adds an enum, and the stringized version

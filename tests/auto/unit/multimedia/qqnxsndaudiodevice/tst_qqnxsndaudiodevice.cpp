@@ -8,9 +8,9 @@
 #include <QtMultimedia/private/qaudiodevice_p.h>
 #include <QtMultimedia/private/qqnxsndaudiodevice_p.h>
 
-QT_USE_NAMESPACE
-
 // NOLINTBEGIN(readability-convert-member-functions-to-static)
+
+QT_USE_NAMESPACE
 
 class tst_QQnxSndAudioDevice : public QObject
 {

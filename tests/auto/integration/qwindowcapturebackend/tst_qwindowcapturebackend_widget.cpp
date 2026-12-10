@@ -10,6 +10,8 @@
 
 #include "tst_qwindowcapturebackend_fixture.h"
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using QtMultimediaTest::surfaceCaptureTestTimeout;
 
 TestWidget::TestWidget(const QString &uuid, QScreen *screen)

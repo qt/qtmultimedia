@@ -6,6 +6,8 @@
 #include <QtTest/qtest.h>
 #include <QtCore/qdebug.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QMediaPlaylist : public QObject
 {
     Q_OBJECT

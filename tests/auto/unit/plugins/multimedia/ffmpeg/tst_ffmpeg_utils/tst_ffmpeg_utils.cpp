@@ -12,6 +12,8 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_ffmpeg_utils : public QObject
 {
     Q_OBJECT

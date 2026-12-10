@@ -4,6 +4,8 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/private/qmediastoragelocation_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_qmediastoragelocation : public QObject
 {
     Q_OBJECT

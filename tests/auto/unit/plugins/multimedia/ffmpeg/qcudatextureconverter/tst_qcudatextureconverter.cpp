@@ -21,6 +21,8 @@ extern "C" {
 #include <utility>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QFFmpeg;
 using namespace QtMultimediaTest;
 using namespace Qt::Literals;

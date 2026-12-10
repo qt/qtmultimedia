@@ -17,6 +17,8 @@
 
 #include <set>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 // io-snd-specific backend tests. They QSKIP cleanly when no output device

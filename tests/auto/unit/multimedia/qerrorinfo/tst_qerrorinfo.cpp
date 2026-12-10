@@ -7,6 +7,8 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/private/qerrorinfo_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 enum class TestError { ErrorA, ErrorB, NoError };
 
 using TestErrorInfo = QErrorInfo<TestError>;

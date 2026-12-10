@@ -9,6 +9,8 @@
 
 #include <QtCore/private/qsystemerror_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using QWindowsD3D11PlaneSplitter = QtMultimediaPrivate::QWindowsD3D11PlaneSplitter;
 
 #define QVERIFYCOMRESULT(comresult) \

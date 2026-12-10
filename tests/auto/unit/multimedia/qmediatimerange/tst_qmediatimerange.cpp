@@ -5,6 +5,8 @@
 #include <QtMultimedia/qmediatimerange.h>
 #include <QtCore/qdebug.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QMediaTimeRange: public QObject
 {
     Q_OBJECT

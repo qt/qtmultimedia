@@ -8,6 +8,8 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 

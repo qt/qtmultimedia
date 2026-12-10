@@ -5,6 +5,8 @@
 
 #include <private/qpipewire_cameranode_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtPipeWire;
 using namespace Qt::StringLiterals;
 

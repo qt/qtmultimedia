@@ -27,6 +27,8 @@ extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
 }
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QFFmpeg;
 using namespace QtMultimediaTest;
 

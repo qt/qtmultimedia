@@ -23,6 +23,8 @@
 #include <optional>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 using namespace QtMultimediaTest;
 using namespace Qt::Literals;

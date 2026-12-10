@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace ranges = QtMultimediaPrivate::ranges;
 namespace views = QtMultimediaPrivate::views;
 

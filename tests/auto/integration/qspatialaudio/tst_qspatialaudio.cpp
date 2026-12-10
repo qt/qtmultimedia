@@ -18,6 +18,8 @@
 
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::Literals;
 using namespace std::chrono_literals;
 

@@ -5,6 +5,8 @@
 #include <QtMultimedia/qaudiodevice.h>
 #include <QtMultimedia/private/qaudiodevice_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 class tst_QAudioDevice : public QObject

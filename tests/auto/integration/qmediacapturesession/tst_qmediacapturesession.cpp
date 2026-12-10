@@ -30,10 +30,10 @@
 #include <QtCore/qsysinfo.h>
 #include <QtCore/qurl.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
-
-// NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 /*
  This is the backend conformance test.

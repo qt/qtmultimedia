@@ -11,6 +11,8 @@
 #include <QtCore/qbuffer.h>
 #include <QtCore/qdebug.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 Q_ENABLE_MOCK_MULTIMEDIA_PLUGIN
 
 class tst_QMediaPlayerWidgets: public QObject

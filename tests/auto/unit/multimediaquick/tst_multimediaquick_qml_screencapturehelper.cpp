@@ -10,6 +10,8 @@
 
 #include <optional>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_USE_NAMESPACE
 
 QString ScreenCaptureHelper::primaryScreenName()

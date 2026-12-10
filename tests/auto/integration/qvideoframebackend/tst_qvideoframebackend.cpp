@@ -18,6 +18,8 @@
 
 #include <list>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaTest;
 
 class tst_QVideoFrameBackend : public QIntegrationTestBase

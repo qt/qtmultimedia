@@ -20,6 +20,8 @@
 #include <memory>
 #include <vector>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 
 namespace {

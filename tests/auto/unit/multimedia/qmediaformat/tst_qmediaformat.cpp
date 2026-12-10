@@ -10,6 +10,8 @@
 #include <QtCore/qmimedatabase.h>
 #include <QtCore/qmimetype.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 Q_ENABLE_MOCK_MULTIMEDIA_PLUGIN
 
 class tst_QMediaFormat : public QObject

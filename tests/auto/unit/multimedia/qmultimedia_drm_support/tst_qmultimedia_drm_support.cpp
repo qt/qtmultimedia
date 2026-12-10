@@ -4,6 +4,8 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace QtMultimediaPrivate;
 using namespace Qt::StringLiterals;
 

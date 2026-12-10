@@ -5,6 +5,8 @@
 #include <QtMultimedia/private/qmultimedia_ranges_p.h>
 #include <QtMultimedia/private/qwindowsresampler_p.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 namespace ranges = QtMultimediaPrivate::ranges;
 
 QAudioFormat makeAudioFormat(int sampleRate, int numberOfChannels, QAudioFormat::SampleFormat fmt)

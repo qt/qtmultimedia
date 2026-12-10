@@ -4,6 +4,8 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/qaudioformat.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_QAudioFormat : public QObject
 {
     Q_OBJECT

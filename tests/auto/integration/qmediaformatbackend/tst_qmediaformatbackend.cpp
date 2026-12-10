@@ -12,6 +12,8 @@
 #include <map>
 #include <set>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace Qt::StringLiterals;
 
 std::set<QMediaFormat::VideoCodec> supportedVideoEncoders(QMediaFormat::FileFormat fileFormat)

@@ -23,6 +23,8 @@
 
 #include <memory>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QT_WARNING_DISABLE_DEPRECATED; // Tests use QWaveDecoder
 
 #define RANGE_ERR 0.5

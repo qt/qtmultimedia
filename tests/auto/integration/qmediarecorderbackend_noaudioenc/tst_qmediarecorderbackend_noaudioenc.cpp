@@ -14,6 +14,8 @@
 
 #include <optional>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 using namespace std::chrono_literals;
 
 using namespace QtMultimediaTest;

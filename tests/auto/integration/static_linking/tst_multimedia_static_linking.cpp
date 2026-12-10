@@ -3,6 +3,8 @@
 
 #include <QtTest/qtest.h>
 
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 class tst_multimedia_static_linking : public QObject
 {
     Q_OBJECT

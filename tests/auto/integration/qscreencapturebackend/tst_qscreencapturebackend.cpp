@@ -32,6 +32,9 @@
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
 #include <QJniObject>
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 Q_DECLARE_JNI_CLASS(Window, "android/view/Window")
 Q_DECLARE_JNI_CLASS(View, "android/view/View")
 Q_DECLARE_JNI_CLASS(WindowInsets, "android/view/WindowInsets")
