@@ -17,12 +17,14 @@
 
 #include <QReadWriteLock>
 
+#include <functional>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 
 QT_BEGIN_NAMESPACE
 
-template <typename T>
+template <typename T, typename Equal = std::equal_to<>>
 class QCachedValue
 {
 public:
@@ -50,9 +52,9 @@ public:
     bool update(T value)
     {
         QWriteLocker locker(&m_lock);
-        if (value == m_cached)
+        if (m_cached && Equal{}(value, *m_cached))
             return false;
-        auto temp = std::exchange(m_cached, std::move(value));
+        std::ignore = std::exchange(m_cached, std::move(value));
         locker.unlock();
         return true;
     }

@@ -4,6 +4,7 @@
 #include "qpipewire_audiodevicemonitor_p.h"
 
 #include <QtMultimedia/private/qmultimedia_ranges_p.h>
+#include <QtMultimedia/private/qmultimediautils_p.h>
 #include <QtMultimedia/private/qpipewire_audiocontextmanager_p.h>
 #include <QtMultimedia/private/qpipewire_audiodevice_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
@@ -428,10 +429,7 @@ void QAudioDeviceMonitor::updateSourcesOrSinks(std::list<PendingNodeRecord> adde
 
     guard.unlock();
 
-    bool deviceListsEqual = ranges::equal(oldDeviceList, newDeviceList,
-                                          [](const QAudioDevice &lhs, const QAudioDevice &rhs) {
-        return (lhs.id() == rhs.id()) && (lhs.isDefault() == rhs.isDefault());
-    });
+    const bool deviceListsEqual = DeviceListsEqual<QAudioDevice>{}(oldDeviceList, newDeviceList);
 
     if (!deviceListsEqual) {
         qCDebug(lcPipewireDeviceMonitor) << "updated device list";

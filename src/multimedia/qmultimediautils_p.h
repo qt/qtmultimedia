@@ -16,10 +16,12 @@
 //
 
 #include <QtMultimedia/qtmultimediaglobal.h>
+#include <QtMultimedia/private/qmultimedia_ranges_p.h>
 #include <QtMultimedia/private/qvideotransformation_p.h>
 #include <QtCore/private/qexpected_p.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qsize.h>
+#include <QtCore/qspan.h>
 #include <QtCore/qurl.h>
 #include <QtGui/rhi/qrhi.h>
 
@@ -164,6 +166,19 @@ public:
     constexpr const Value &operator[](Key key) const
     {
         return Base::operator[](qToUnderlying(key));
+    }
+};
+
+// QAudioDevice and QCameraDevice compare equal by identity only, so a change of the default device
+// is not noticed by operator==.
+template <typename Device>
+struct DeviceListsEqual
+{
+    bool operator()(QSpan<const Device> lhs, QSpan<const Device> rhs) const
+    {
+        return ranges::equal(lhs, rhs, [](const Device &a, const Device &b) {
+            return a == b && a.isDefault() == b.isDefault();
+        });
     }
 };
 

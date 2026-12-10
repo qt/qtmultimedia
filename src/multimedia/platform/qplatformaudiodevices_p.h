@@ -17,6 +17,7 @@
 
 #include <QtMultimedia/private/qaudiodevice_p.h>
 #include <QtMultimedia/private/qcachedvalue_p.h>
+#include <QtMultimedia/private/qmultimediautils_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
@@ -72,8 +73,10 @@ Q_SIGNALS:
     void audioOutputsChanged(PrivateTag);
 
 private:
-    mutable QCachedValue<QList<QAudioDevice>> m_audioInputs;
-    mutable QCachedValue<QList<QAudioDevice>> m_audioOutputs;
+    mutable QCachedValue<QList<QAudioDevice>, QtMultimediaPrivate::DeviceListsEqual<QAudioDevice>>
+            m_audioInputs;
+    mutable QCachedValue<QList<QAudioDevice>, QtMultimediaPrivate::DeviceListsEqual<QAudioDevice>>
+            m_audioOutputs;
 };
 
 QT_END_NAMESPACE
