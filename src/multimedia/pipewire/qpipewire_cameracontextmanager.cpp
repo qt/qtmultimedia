@@ -34,7 +34,7 @@ QCameraContextManager::QCameraContextManager()
           QPipeWireInstance::instance(),
       },
       m_deviceMonitor{
-          std::make_unique<QCameraDeviceMonitor>(),
+          std::in_place,
       }
 {
     static const bool forcePortal =
@@ -103,9 +103,6 @@ bool QCameraContextManager::connectViaPortal()
 
 QCameraContextManager::~QCameraContextManager()
 {
-    if (isConnected())
-        stopDeviceMonitor();
-
     m_pwInstance->runWithEventLoopLock([&] {
         m_deviceMonitor.reset();
         m_registry.reset();
@@ -142,11 +139,7 @@ bool QCameraContextManager::isInPwThreadLoop()
 
 PwNodeHandle QCameraContextManager::bindNode(ObjectId id)
 {
-    return PwNodeHandle{
-        reinterpret_cast<pw_node *>(pw_registry_bind(m_registry.get(), id.value,
-                                                     PW_TYPE_INTERFACE_Node, PW_VERSION_NODE,
-                                                     sizeof(void *))),
-    };
+    return m_registry->bindNode(id);
 }
 
 void QCameraContextManager::syncRegistry()
@@ -165,39 +158,9 @@ void QCameraContextManager::syncRegistry()
     }
 }
 
-void QCameraContextManager::objectAddedCb(void *data, uint32_t id, uint32_t permissions,
-                                          const char *type, uint32_t version, const spa_dict *props)
+void QCameraContextManager::objectAdded(const RegistryObject &object)
 {
-    Q_ASSERT(isInPwThreadLoop());
-
-    std::optional<PipewireRegistryType> objectType = parsePipewireRegistryType(type);
-    if (!objectType) {
-        qCritical() << "object type cannot be parsed:" << type;
-        return;
-    }
-
-    if (!props) {
-        qCritical() << "null property received";
-        return;
-    }
-
-    reinterpret_cast<QCameraContextManager *>(data)->objectAdded(ObjectId{ id }, permissions,
-                                                                 *objectType, version, *props);
-}
-
-void QCameraContextManager::objectRemovedCb(void *data, uint32_t id)
-{
-    Q_ASSERT(isInPwThreadLoop());
-
-    auto *self = reinterpret_cast<QCameraContextManager *>(data);
-    self->objectRemoved(ObjectId{ id });
-}
-
-void QCameraContextManager::objectAdded(ObjectId id, uint32_t /*permissions*/,
-                                        PipewireRegistryType type, uint32_t /*version*/,
-                                        const spa_dict &props)
-{
-    m_deviceMonitor->objectAdded(id, type, props);
+    m_deviceMonitor->objectAdded(object.id, object.type, object.props);
 }
 
 void QCameraContextManager::objectRemoved(ObjectId id)
@@ -207,37 +170,8 @@ void QCameraContextManager::objectRemoved(ObjectId id)
 
 void QCameraContextManager::startDeviceMonitor()
 {
-    m_registry = PwRegistryHandle{
-        pw_core_get_registry(m_coreConnection.get(), PW_VERSION_REGISTRY,
-                             /*user_data_size=*/sizeof(QCameraContextManager *)),
-    };
-    if (!m_registry) {
-        qFatal() << "Failed to create pipewire registry" << make_error_code().message();
-        return;
-    }
-
-    spa_zero(m_registryListener);
-
-    static constexpr struct pw_registry_events registry_events = {
-        .version = PW_VERSION_REGISTRY_EVENTS,
-        .global = QCameraContextManager::objectAddedCb,
-        .global_remove = QCameraContextManager::objectRemovedCb,
-    };
-    int status =
-            pw_registry_add_listener(m_registry.get(), &m_registryListener, &registry_events, this);
-    if (status < 0)
-        qFatal() << "Failed to add listener" << make_error_code(-status).message();
-}
-
-void QCameraContextManager::stopDeviceMonitor()
-{
-    if (!m_registry)
-        return;
-
-    m_pwInstance->runWithEventLoopLock([&] {
-        spa_hook_remove(&m_registryListener);
-        m_registry.reset();
-    });
+    m_registry.emplace(m_coreConnection.get());
+    m_registry->addObserver(*this);
 }
 
 } // namespace QtPipeWire

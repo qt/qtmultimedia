@@ -27,13 +27,13 @@ namespace QtPipeWire {
 Q_APPLICATION_STATIC(QAudioContextManager, s_audioContextInstance)
 Q_STATIC_LOGGING_CATEGORY(lcPipewireRegistry, "qt.multimedia.pipewire.registry")
 
-QAudioContextManager::QAudioContextManager():
-    m_pwInstance{
-        QPipeWireInstance::instance(),
-    },
-    m_deviceMonitor {
-        std::make_unique<QAudioDeviceMonitor>(),
-    }
+QAudioContextManager::QAudioContextManager()
+    : m_pwInstance{
+          QPipeWireInstance::instance(),
+      },
+      m_deviceMonitor{
+          std::in_place,
+      }
 {
     m_pwInstance->runWithEventLoopLock([&] {
         auto connection = m_pwInstance->connectToDaemon();
@@ -94,20 +94,12 @@ pw_loop *QAudioContextManager::getEventLoop()
 
 PwNodeHandle QAudioContextManager::bindNode(ObjectId id)
 {
-    return PwNodeHandle{
-        reinterpret_cast<pw_node *>(pw_registry_bind(m_registry.get(), id.value,
-                                                     PW_TYPE_INTERFACE_Node, PW_VERSION_NODE,
-                                                     sizeof(void *))),
-    };
+    return m_registry->bindNode(id);
 }
 
 PwMetadataHandle QAudioContextManager::bindMetadata(ObjectId id)
 {
-    return PwMetadataHandle{
-        reinterpret_cast<pw_metadata *>(pw_registry_bind(m_registry.get(), id.value,
-                                                         PW_TYPE_INTERFACE_Metadata,
-                                                         PW_VERSION_METADATA, sizeof(void *))),
-    };
+    return m_registry->bindMetadata(id);
 }
 
 void QAudioContextManager::syncRegistry()
@@ -144,52 +136,19 @@ const PwCoreConnectionHandle &QAudioContextManager::coreConnection() const
     return m_coreConnection;
 }
 
-void QAudioContextManager::objectAddedCb(void *data, uint32_t id, uint32_t permissions,
-                                         const char *type, uint32_t version, const spa_dict *props)
+void QAudioContextManager::objectAdded(const RegistryObject &object)
 {
-    Q_ASSERT(isInPwThreadLoop());
-
-    qCDebug(lcPipewireRegistry) << "objectAdded" << id << QString::number(permissions, 8) << type
-                                << version << *props;
-
-    std::optional<PipewireRegistryType> objectType = parsePipewireRegistryType(type);
-    if (!objectType) {
-        qCritical() << "object type cannot be parsed:" << type;
-        return;
-    }
-
-    if (!props) {
-        qCritical() << "null property received";
-        return;
-    }
-
-    reinterpret_cast<QAudioContextManager *>(data)->objectAdded(ObjectId{ id }, permissions,
-                                                                *objectType, version, *props);
-}
-
-void QAudioContextManager::objectRemovedCb(void *data, uint32_t id)
-{
-    Q_ASSERT(isInPwThreadLoop());
-
-    qCDebug(lcPipewireRegistry) << "objectRemoved" << id;
-
-    auto *self = reinterpret_cast<QAudioContextManager *>(data);
-    self->objectRemoved(ObjectId{ id });
-}
-
-void QAudioContextManager::objectAdded(ObjectId id, uint32_t permissions, PipewireRegistryType type,
-                                       uint32_t version, const spa_dict &props)
-{
-    switch (type) {
+    switch (object.type) {
     case PipewireRegistryType::Device:
     case PipewireRegistryType::Node:
-        return m_deviceMonitor->objectAdded(id, permissions, type, version, props);
+        return m_deviceMonitor->objectAdded(object.id, object.permissions, object.type,
+                                            object.version, object.props);
 
     case PipewireRegistryType::Metadata: {
-        const char *name = spa_dict_lookup(&props, PW_KEY_METADATA_NAME);
+        const char *name = spa_dict_lookup(&object.props, PW_KEY_METADATA_NAME);
         if (name == std::string_view("default"))
             // the "default" metadata will inform us about the "default" device
-            return startListenDefaultMetadataObject(id, version);
+            return startListenDefaultMetadataObject(object.id, object.version);
         return;
     }
 
@@ -320,26 +279,8 @@ void QAudioContextManager::stopActiveStreams()
 
 void QAudioContextManager::startDeviceMonitor()
 {
-    m_registry = PwRegistryHandle{
-        pw_core_get_registry(m_coreConnection.get(), PW_VERSION_REGISTRY,
-                             /*user_data_size=*/sizeof(QAudioContextManager *)),
-    };
-    if (!m_registry) {
-        qFatal() << "Failed to create pipewire registry" << make_error_code().message();
-        return;
-    }
-
-    spa_zero(m_registryListener);
-
-    static constexpr struct pw_registry_events registry_events = {
-        .version = PW_VERSION_REGISTRY_EVENTS,
-        .global = QAudioContextManager::objectAddedCb,
-        .global_remove = QAudioContextManager::objectRemovedCb,
-    };
-    int status =
-            pw_registry_add_listener(m_registry.get(), &m_registryListener, &registry_events, this);
-    if (status < 0)
-        qFatal() << "Failed to add listener" << make_error_code(-status).message();
+    m_registry.emplace(m_coreConnection.get());
+    m_registry->addObserver(*this);
 }
 
 void QAudioContextManager::stopDeviceMonitor()
@@ -349,8 +290,6 @@ void QAudioContextManager::stopDeviceMonitor()
 
     m_pwInstance->runWithEventLoopLock([&] {
         m_deviceMonitor->clearAllObservers();
-
-        spa_hook_remove(&m_registryListener);
         m_registry.reset();
     });
 }
