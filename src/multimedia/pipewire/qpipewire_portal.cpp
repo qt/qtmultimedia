@@ -158,6 +158,29 @@ callPortalRequest(QDBusConnection &bus, const QString &interface, const QString 
     return listener.results;
 }
 
+PortalExecutor::PortalExecutor()
+    : m_connection{
+          QDBusConnection::connectToBus(QDBusConnection::SessionBus,
+                                        u"qt_pipewire_portal_%1"_s.arg(QUuid::createUuid().toString(
+                                                QUuid::WithoutBraces))),
+      }
+{
+    m_context.moveToThread(&m_thread);
+    m_thread.start();
+}
+
+PortalExecutor::~PortalExecutor()
+{
+    m_thread.quit();
+    m_thread.wait();
+    QDBusConnection::disconnectFromBus(m_connection.name());
+}
+
+bool PortalExecutor::isConnected() const
+{
+    return m_connection.isConnected();
+}
+
 QString portalParentWindowIdentifier()
 {
     auto *unixServices = dynamic_cast<QDesktopUnixServices *>(

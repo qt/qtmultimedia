@@ -16,18 +16,20 @@
 //
 
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
-#include <QtCore/private/qexpected_p.h>
+#include <QtDBus/qdbusconnection.h>
 #include <QtCore/qlatin1stringview.h>
+#include <QtCore/qobject.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringview.h>
+#include <QtCore/qthread.h>
 #include <QtCore/qvariant.h>
+#include <QtCore/private/qexpected_p.h>
 
 #include <chrono>
 #include <optional>
+#include <utility>
 
 QT_BEGIN_NAMESPACE
-
-class QDBusConnection;
 
 namespace QtPipeWire {
 
@@ -45,6 +47,48 @@ Q_MULTIMEDIA_EXPORT QString portalParentWindowIdentifier();
 Q_MULTIMEDIA_EXPORT q23::expected<QVariantMap, QString>
 callPortalRequest(QDBusConnection &, const QString &interface, const QString &method,
                   QVariantList arguments, QVariantMap options, std::chrono::milliseconds timeout);
+
+class Q_MULTIMEDIA_EXPORT PortalExecutor
+{
+public:
+    PortalExecutor();
+    ~PortalExecutor();
+
+    Q_DISABLE_COPY_MOVE(PortalExecutor)
+
+    bool isConnected() const;
+
+    template <typename Closure>
+    auto run(Closure &&closure)
+    {
+        Q_ASSERT(isConnected());
+
+        using Result = decltype(closure(std::declval<QDBusConnection &>()));
+        std::optional<Result> result;
+        [[maybe_unused]] const bool invoked = QMetaObject::invokeMethod(&m_context, [&] {
+            result.emplace(closure(m_connection));
+        }, Qt::BlockingQueuedConnection);
+
+        Q_ASSERT(invoked && result);
+        return std::move(*result);
+    }
+
+private:
+    QDBusConnection m_connection;
+    QThread m_thread;
+    QObject m_context;
+};
+
+// Runs 'closure', which takes the QDBusConnection& and returns a q23::expected<T, QString>, on a
+// temporary PortalExecutor. Blocks the caller.
+template <typename Closure>
+auto runOnPortalExecutor(Closure &&closure) -> decltype(closure(std::declval<QDBusConnection &>()))
+{
+    PortalExecutor executor;
+    if (!executor.isConnected())
+        return q23::unexpected(u"could not open a private session bus connection"_s);
+    return executor.run(std::forward<Closure>(closure));
+}
 
 } // namespace QtPipeWire
 
