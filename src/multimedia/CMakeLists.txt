@@ -299,31 +299,33 @@ if (QT_FEATURE_pipewire)
         SYSTEM_INCLUDE_DIRECTORIES
             "${PipeWire_INCLUDE_DIRS};${Spa_INCLUDE_DIRS}"
         SOURCES
-            pipewire/qpipewire_async_support.cpp            pipewire/qpipewire_async_support_p.h
-            pipewire/qpipewire_audiocontextmanager.cpp      pipewire/qpipewire_audiocontextmanager_p.h
-            pipewire/qpipewire_audiodevice.cpp              pipewire/qpipewire_audiodevice_p.h
-            pipewire/qpipewire_audiodevicemonitor.cpp       pipewire/qpipewire_audiodevicemonitor_p.h
-            pipewire/qpipewire_audiodevices.cpp             pipewire/qpipewire_audiodevices_p.h
-            pipewire/qpipewire_audiosink.cpp                pipewire/qpipewire_audiosink_p.h
-            pipewire/qpipewire_audiosource.cpp              pipewire/qpipewire_audiosource_p.h
-            pipewire/qpipewire_audiostream.cpp              pipewire/qpipewire_audiostream_p.h
-            pipewire/qpipewire_camera.cpp                   pipewire/qpipewire_camera_p.h
-            pipewire/qpipewire_cameracontextmanager.cpp     pipewire/qpipewire_cameracontextmanager_p.h
-            pipewire/qpipewire_cameradevicemonitor.cpp      pipewire/qpipewire_cameradevicemonitor_p.h
-            pipewire/qpipewire_cameradevices.cpp            pipewire/qpipewire_cameradevices_p.h
-            pipewire/qpipewire_cameranode.cpp               pipewire/qpipewire_cameranode_p.h
-            pipewire/qpipewire_instance.cpp                 pipewire/qpipewire_instance_p.h
-            pipewire/qpipewire_metadatamonitor.cpp          pipewire/qpipewire_metadatamonitor_p.h
-            pipewire/qpipewire_propertydict.cpp             pipewire/qpipewire_propertydict_p.h
-            pipewire/qpipewire_registry.cpp                 pipewire/qpipewire_registry_p.h
-            pipewire/qpipewire_registry_support.cpp         pipewire/qpipewire_registry_support_p.h
+            pipewire/qpipewire_async_support.cpp               pipewire/qpipewire_async_support_p.h
+            pipewire/qpipewire_instance.cpp                    pipewire/qpipewire_instance_p.h
+            pipewire/qpipewire_metadatamonitor.cpp             pipewire/qpipewire_metadatamonitor_p.h
+            pipewire/qpipewire_propertydict.cpp                pipewire/qpipewire_propertydict_p.h
+            pipewire/qpipewire_registry.cpp                    pipewire/qpipewire_registry_p.h
+            pipewire/qpipewire_registry_support.cpp            pipewire/qpipewire_registry_support_p.h
             pipewire/qpipewire_spa_compat_p.h
-            pipewire/qpipewire_spa_pod_support.cpp          pipewire/qpipewire_spa_pod_support_p.h
             pipewire/qpipewire_spa_pod_parser_support_p.h
-            pipewire/qpipewire_spa_video_format_support.cpp pipewire/qpipewire_spa_video_format_support_p.h
-            pipewire/qpipewire_support.cpp                  pipewire/qpipewire_support_p.h
-            pipewire/qpipewire_videostream.cpp              pipewire/qpipewire_videostream_p.h
-            pipewire/qpipewire_videoformat_support.cpp      pipewire/qpipewire_videoformat_support_p.h
+            pipewire/qpipewire_spa_pod_support.cpp             pipewire/qpipewire_spa_pod_support_p.h
+            pipewire/qpipewire_spa_video_format_support.cpp    pipewire/qpipewire_spa_video_format_support_p.h
+            pipewire/qpipewire_support.cpp                     pipewire/qpipewire_support_p.h
+            pipewire/qpipewire_videoformat_support.cpp         pipewire/qpipewire_videoformat_support_p.h
+            pipewire/qpipewire_videostream.cpp                 pipewire/qpipewire_videostream_p.h
+
+            pipewire/audio/qpipewire_audiocontextmanager.cpp   pipewire/audio/qpipewire_audiocontextmanager_p.h
+            pipewire/audio/qpipewire_audiodevice.cpp           pipewire/audio/qpipewire_audiodevice_p.h
+            pipewire/audio/qpipewire_audiodevicemonitor.cpp    pipewire/audio/qpipewire_audiodevicemonitor_p.h
+            pipewire/audio/qpipewire_audiodevices.cpp          pipewire/audio/qpipewire_audiodevices_p.h
+            pipewire/audio/qpipewire_audiosink.cpp             pipewire/audio/qpipewire_audiosink_p.h
+            pipewire/audio/qpipewire_audiosource.cpp           pipewire/audio/qpipewire_audiosource_p.h
+            pipewire/audio/qpipewire_audiostream.cpp           pipewire/audio/qpipewire_audiostream_p.h
+
+            pipewire/camera/qpipewire_camera.cpp               pipewire/camera/qpipewire_camera_p.h
+            pipewire/camera/qpipewire_cameracontextmanager.cpp pipewire/camera/qpipewire_cameracontextmanager_p.h
+            pipewire/camera/qpipewire_cameradevicemonitor.cpp  pipewire/camera/qpipewire_cameradevicemonitor_p.h
+            pipewire/camera/qpipewire_cameradevices.cpp        pipewire/camera/qpipewire_cameradevices_p.h
+            pipewire/camera/qpipewire_cameranode.cpp           pipewire/camera/qpipewire_cameranode_p.h
     )
 
     if(QT_FEATURE_pipewire_symbolloader)
@@ -341,8 +343,8 @@ if (QT_FEATURE_pipewire)
     if (QT_FEATURE_dbus AND QT_FEATURE_pipewire)
         qt_internal_extend_target(Multimedia
             SOURCES
-                pipewire/qpipewire_portal.cpp             pipewire/qpipewire_portal_p.h
-                pipewire/qpipewire_cameraportalclient.cpp pipewire/qpipewire_cameraportalclient_p.h
+                pipewire/qpipewire_portal.cpp                    pipewire/qpipewire_portal_p.h
+                pipewire/camera/qpipewire_cameraportalclient.cpp pipewire/camera/qpipewire_cameraportalclient_p.h
             LIBRARIES
                 Qt::DBus
         )
@@ -351,8 +353,8 @@ if (QT_FEATURE_pipewire)
     if (QT_FEATURE_pipewire_screencapture)
         qt_internal_extend_target(Multimedia
             SOURCES
-                pipewire/qpipewire_screencapture.cpp       pipewire/qpipewire_screencapture_p.h
-                pipewire/qpipewire_screencapturehelper.cpp pipewire/qpipewire_screencapturehelper_p.h
+                pipewire/screencapture/qpipewire_screencapture.cpp       pipewire/screencapture/qpipewire_screencapture_p.h
+                pipewire/screencapture/qpipewire_screencapturehelper.cpp pipewire/screencapture/qpipewire_screencapturehelper_p.h
         )
     endif()
 
@@ -362,13 +364,13 @@ if (QT_FEATURE_pipewire)
     if (QT_MM_HAS_WSIGN_COMPARE)
         set_source_files_properties(
             pipewire/qpipewire_async_support.cpp
-            pipewire/qpipewire_audiocontextmanager.cpp
-            pipewire/qpipewire_audiodevicemonitor.cpp
-            pipewire/qpipewire_audiodevices.cpp
-            pipewire/qpipewire_audiosink.cpp
+            pipewire/audio/qpipewire_audiocontextmanager.cpp
+            pipewire/audio/qpipewire_audiodevicemonitor.cpp
+            pipewire/audio/qpipewire_audiodevices.cpp
+            pipewire/audio/qpipewire_audiosink.cpp
             pipewire/qpipewire_instance.cpp
-            pipewire/qpipewire_screencapture.cpp
-            pipewire/qpipewire_screencapturehelper.cpp
+            pipewire/screencapture/qpipewire_screencapture.cpp
+            pipewire/screencapture/qpipewire_screencapturehelper.cpp
             PROPERTIES COMPILE_FLAGS -Wno-sign-compare
         )
     endif()
