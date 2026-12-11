@@ -6,9 +6,6 @@
 #include <QtMultimedia/private/qpipewire_propertydict_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
-#if QT_CONFIG(pipewire_screencapture)
-#  include <QtMultimedia/private/qpipewire_portal_p.h>
-#endif
 #if QT_CONFIG(pipewire_symbolloader)
 #  include <QtMultimedia/private/qpipewire_symbolloader_p.h>
 #endif
@@ -99,18 +96,6 @@ bool QPipeWireInstance::isInPwThreadLoop() const
 pw_loop *QPipeWireInstance::eventLoop() const
 {
     return m_eventLoop.loop();
-}
-
-bool QPipeWireInstance::hasScreenCastPortal()
-{
-#if QT_CONFIG(pipewire_screencapture)
-    if (!m_hasScreenCastPortal)
-        m_hasScreenCastPortal =
-                portalInterfaceVersion("org.freedesktop.portal.ScreenCast"_L1).has_value();
-    return *m_hasScreenCastPortal;
-#else
-    return false;
-#endif
 }
 
 q23::expected<PwCoreConnectionHandle, std::error_code> QPipeWireInstance::connectToDaemon()
