@@ -153,8 +153,6 @@ void QPipeWireCaptureHelper::unsubscribeFromRequestResponse()
 
 void QPipeWireCaptureHelper::createInterface()
 {
-    Q_ASSERT(m_pwInstance->hasScreenCastPortal());
-
     m_operationState = NoOperation;
 
     if (!m_screenCastInterface) {
@@ -333,8 +331,6 @@ bool QPipeWireCaptureHelper::open(QDBusUnixFileDescriptor portalFd)
 {
     if (m_streams.isEmpty())
         return false;
-
-    Q_ASSERT(m_pwInstance->hasScreenCastPortal());
 
     std::unique_lock pwLock = m_pwInstance->eventLoopLock();
     auto connection = m_pwInstance->connectToPortal(portalFd.takeFileDescriptor());
@@ -617,8 +613,6 @@ void QPipeWireCaptureHelper::onProcess()
 
 void QPipeWireCaptureHelper::destroy()
 {
-    Q_ASSERT(m_pwInstance->hasScreenCastPortal());
-
     m_state = Stopping;
     destroyStream(false);
 

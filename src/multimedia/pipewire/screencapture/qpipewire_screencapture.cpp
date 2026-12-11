@@ -5,6 +5,7 @@
 
 #include <QtMultimedia/private/qpipewire_screencapturehelper_p.h>
 #include <QtMultimedia/private/qpipewire_instance_p.h>
+#include <QtMultimedia/private/qpipewire_portal_p.h>
 
 #include <utility>
 
@@ -28,7 +29,9 @@ std::unique_ptr<QPipeWireCapture> QPipeWireCapture::create(Source initialSource)
     if (!instance)
         return nullptr;
 
-    if (!instance->hasScreenCastPortal())
+    static const bool hasScreenCastPortal =
+            portalInterfaceVersion("org.freedesktop.portal.ScreenCast"_L1).has_value();
+    if (!hasScreenCastPortal)
         return nullptr;
 
     return std::make_unique<QPipeWireCapture>(std::move(initialSource), std::move(instance));
@@ -47,8 +50,6 @@ bool QPipeWireCapture::setActiveInternal(bool active)
     // Initialize helper, keep alive between captures
     if (!m_helper)
         m_helper = std::make_unique<QPipeWireCaptureHelper>(*this, m_instance);
-
-    Q_ASSERT(m_instance->hasScreenCastPortal());
 
     if (active) {
         m_helper->setFrameRate(frameRate().value_or(DefaultCaptureFrameRate));
