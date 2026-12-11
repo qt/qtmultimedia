@@ -22,6 +22,7 @@ private slots:
     void portalRequestPath_derivesPathFromTheUniqueName();
     void portalRequestPath_matchesTheSessionBusName();
     void portalInterfaceVersion_returnsNullopt_whenInterfaceDoesNotExist();
+    void callPortalRequest_reportsAnError_whenTheCallFails();
 };
 
 void tst_QPipeWirePortal::makePortalRequestToken_returnsDistinctTokens()
@@ -81,6 +82,20 @@ void tst_QPipeWirePortal::portalInterfaceVersion_returnsNullopt_whenInterfaceDoe
         QSKIP("No session bus available");
 
     QCOMPARE(portalInterfaceVersion("org.freedesktop.portal.NoSuchInterface"_L1), std::nullopt);
+}
+
+void tst_QPipeWirePortal::callPortalRequest_reportsAnError_whenTheCallFails()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        QSKIP("No session bus available");
+
+    const auto result =
+            callPortalRequest(bus, u"org.freedesktop.portal.NoSuchInterface"_s, u"NoSuchMethod"_s,
+                              {}, {}, std::chrono::milliseconds{ 100 });
+
+    QCOMPARE(result.has_value(), false);
+    QVERIFY(result.error().startsWith(u"NoSuchMethod failed"_s));
 }
 
 QTEST_GUILESS_MAIN(tst_QPipeWirePortal)

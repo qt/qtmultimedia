@@ -4,18 +4,14 @@
 #include "qpipewire_cameraportalclient_p.h"
 
 #include <QtMultimedia/private/qpipewire_portal_p.h>
-#include <QtCore/qeventloop.h>
 #include <QtCore/qloggingcategory.h>
 #include <QtCore/qscopeguard.h>
-#include <QtCore/qtimer.h>
 #include <QtCore/qthread.h>
 #include <QtCore/quuid.h>
 #include <QtDBus/qdbusconnection.h>
 #include <QtDBus/qdbusinterface.h>
 #include <QtDBus/qdbusreply.h>
 #include <QtDBus/qdbusunixfiledescriptor.h>
-
-#include <memory>
 
 QT_BEGIN_NAMESPACE
 
@@ -27,83 +23,33 @@ Q_STATIC_LOGGING_CATEGORY(lcCameraPortal, "qt.multimedia.pipewire.camera.portal"
 
 namespace {
 
-class CameraPortalWorker : public QObject
+q23::expected<QDBusUnixFileDescriptor, QString> accessCamera(std::chrono::milliseconds timeout)
 {
-    Q_OBJECT
+    const QString connectionName = u"qt_pipewire_camera_portal_%1"_s.arg(
+            QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QDBusConnection bus =
+            QDBusConnection::connectToBus(QDBusConnection::SessionBus, connectionName);
+    const auto disconnectFromBus = qScopeGuard([&] {
+        QDBusConnection::disconnectFromBus(connectionName);
+    });
+    if (!bus.isConnected())
+        return q23::unexpected(u"could not open a private session bus connection"_s);
 
-public:
-    q23::expected<QDBusUnixFileDescriptor, QString> run(std::chrono::milliseconds timeout)
-    {
-        const QString connectionName = u"qt_pipewire_camera_portal_%1"_s.arg(
-                QUuid::createUuid().toString(QUuid::WithoutBraces));
-        QDBusConnection bus =
-                QDBusConnection::connectToBus(QDBusConnection::SessionBus, connectionName);
-        auto disconnectFromBus = qScopeGuard([&] {
-            QDBusConnection::disconnectFromBus(connectionName);
-        });
-        if (!bus.isConnected())
-            return q23::unexpected(u"could not open a private session bus connection"_s);
+    auto access = callPortalRequest(bus, u"org.freedesktop.portal.Camera"_s, u"AccessCamera"_s, {},
+                                    {}, timeout);
+    if (!access)
+        return q23::unexpected(std::move(access.error()));
 
-        const QString token = allocatePortalRequestToken();
-        const QString requestPath = portalRequestPath(bus, token);
+    QDBusInterface cameraInterface(u"org.freedesktop.portal.Desktop"_s,
+                                   u"/org/freedesktop/portal/desktop"_s,
+                                   u"org.freedesktop.portal.Camera"_s, bus);
+    QDBusReply<QDBusUnixFileDescriptor> fdReply =
+            cameraInterface.call(u"OpenPipeWireRemote"_s, QVariantMap{});
+    if (!fdReply.isValid())
+        return q23::unexpected(u"OpenPipeWireRemote failed: "_s + fdReply.error().message());
 
-        if (!bus.connect(u"org.freedesktop.portal.Desktop"_s, requestPath,
-                         u"org.freedesktop.portal.Request"_s, u"Response"_s, this,
-                         SLOT(onResponse(uint, QVariantMap)))) {
-            return q23::unexpected(u"could not subscribe to the portal Request response"_s);
-        }
-        auto disconnectBus = qScopeGuard([&] {
-            bus.disconnect(u"org.freedesktop.portal.Desktop"_s, requestPath,
-                           u"org.freedesktop.portal.Request"_s, u"Response"_s, this,
-                           SLOT(onResponse(uint, QVariantMap)));
-        });
-
-        QDBusInterface cameraInterface(u"org.freedesktop.portal.Desktop"_s,
-                                       u"/org/freedesktop/portal/desktop"_s,
-                                       u"org.freedesktop.portal.Camera"_s, bus);
-        QDBusReply<QDBusObjectPath> accessReply =
-                cameraInterface.call(u"AccessCamera"_s,
-                                     QVariantMap{
-                                             { u"handle_token"_s, token },
-                                     });
-        if (!accessReply.isValid()) {
-            return q23::unexpected(u"AccessCamera failed: "_s + accessReply.error().message());
-        }
-
-        QEventLoop loop;
-        m_loop = &loop;
-        QTimer::singleShot(timeout, &loop, &QEventLoop::quit);
-        loop.exec();
-        m_loop = nullptr;
-
-        if (!m_gotResponse)
-            return q23::unexpected(u"timed out waiting for the camera access request"_s);
-        if (m_response != 0)
-            return q23::unexpected(
-                    u"camera access request was not granted (response=%1)"_s.arg(m_response));
-
-        QDBusReply<QDBusUnixFileDescriptor> fdReply =
-                cameraInterface.call(u"OpenPipeWireRemote"_s, QVariantMap{});
-        if (!fdReply.isValid())
-            return q23::unexpected(u"OpenPipeWireRemote failed: "_s + fdReply.error().message());
-
-        return fdReply.value();
-    }
-
-private Q_SLOTS:
-    void onResponse(uint response, const QVariantMap &)
-    {
-        m_response = response;
-        m_gotResponse = true;
-        if (m_loop)
-            m_loop->quit();
-    }
-
-private:
-    QEventLoop *m_loop = nullptr;
-    uint m_response = 1;
-    bool m_gotResponse = false;
-};
+    return fdReply.value();
+}
 
 } // namespace
 
@@ -115,13 +61,13 @@ requestCameraPortalFd(std::chrono::milliseconds timeout)
     QThread thread;
     thread.start();
 
-    auto worker = std::make_unique<CameraPortalWorker>();
-    worker->moveToThread(&thread);
+    QObject context;
+    context.moveToThread(&thread);
 
     q23::expected<QDBusUnixFileDescriptor, QString> result =
             q23::unexpected(u"the camera portal worker did not run"_s);
-    QMetaObject::invokeMethod(worker.get(), [&] {
-        result = worker->run(timeout);
+    QMetaObject::invokeMethod(&context, [&] {
+        result = accessCamera(timeout);
     }, Qt::BlockingQueuedConnection);
 
     thread.quit();
@@ -136,5 +82,3 @@ requestCameraPortalFd(std::chrono::milliseconds timeout)
 } // namespace QtPipeWire
 
 QT_END_NAMESPACE
-
-#include "qpipewire_cameraportalclient.moc"

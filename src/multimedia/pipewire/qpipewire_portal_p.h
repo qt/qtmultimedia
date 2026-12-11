@@ -16,10 +16,13 @@
 //
 
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
+#include <QtCore/private/qexpected_p.h>
 #include <QtCore/qlatin1stringview.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringview.h>
+#include <QtCore/qvariant.h>
 
+#include <chrono>
 #include <optional>
 
 QT_BEGIN_NAMESPACE
@@ -36,6 +39,12 @@ Q_MULTIMEDIA_EXPORT QString allocatePortalRequestToken();
 Q_MULTIMEDIA_EXPORT QString portalRequestPath(const QString &uniqueName, const QString &token);
 Q_MULTIMEDIA_EXPORT QString portalRequestPath(const QDBusConnection &, const QString &token);
 Q_MULTIMEDIA_EXPORT QString portalParentWindowIdentifier();
+
+// Calls 'method' of the portal 'interface' on 'bus' with 'arguments' followed by 'options'.
+// Blocks until the org.freedesktop.portal.Request it started responds or 'timeout' elapses.
+Q_MULTIMEDIA_EXPORT q23::expected<QVariantMap, QString>
+callPortalRequest(QDBusConnection &, const QString &interface, const QString &method,
+                  QVariantList arguments, QVariantMap options, std::chrono::milliseconds timeout);
 
 } // namespace QtPipeWire
 
