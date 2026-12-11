@@ -5,9 +5,6 @@
 
 #include <QtMultimedia/private/qpipewire_portal_p.h>
 #include <QtCore/qloggingcategory.h>
-#include <QtCore/qscopeguard.h>
-#include <QtCore/qthread.h>
-#include <QtCore/quuid.h>
 #include <QtDBus/qdbusconnection.h>
 #include <QtDBus/qdbusinterface.h>
 #include <QtDBus/qdbusreply.h>
@@ -23,18 +20,9 @@ Q_STATIC_LOGGING_CATEGORY(lcCameraPortal, "qt.multimedia.pipewire.camera.portal"
 
 namespace {
 
-q23::expected<QDBusUnixFileDescriptor, QString> accessCamera(std::chrono::milliseconds timeout)
+q23::expected<QDBusUnixFileDescriptor, QString> accessCamera(QDBusConnection &bus,
+                                                             std::chrono::milliseconds timeout)
 {
-    const QString connectionName = u"qt_pipewire_camera_portal_%1"_s.arg(
-            QUuid::createUuid().toString(QUuid::WithoutBraces));
-    QDBusConnection bus =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, connectionName);
-    const auto disconnectFromBus = qScopeGuard([&] {
-        QDBusConnection::disconnectFromBus(connectionName);
-    });
-    if (!bus.isConnected())
-        return q23::unexpected(u"could not open a private session bus connection"_s);
-
     auto access = callPortalRequest(bus, u"org.freedesktop.portal.Camera"_s, u"AccessCamera"_s, {},
                                     {}, timeout);
     if (!access)
@@ -56,22 +44,9 @@ q23::expected<QDBusUnixFileDescriptor, QString> accessCamera(std::chrono::millis
 q23::expected<QDBusUnixFileDescriptor, QString>
 requestCameraPortalFd(std::chrono::milliseconds timeout)
 {
-    // marshall request through a different thread so that we can block the calling thread until
-    // the portal request has completed
-    QThread thread;
-    thread.start();
-
-    QObject context;
-    context.moveToThread(&thread);
-
-    q23::expected<QDBusUnixFileDescriptor, QString> result =
-            q23::unexpected(u"the camera portal worker did not run"_s);
-    QMetaObject::invokeMethod(&context, [&] {
-        result = accessCamera(timeout);
-    }, Qt::BlockingQueuedConnection);
-
-    thread.quit();
-    thread.wait();
+    auto result = runOnPortalExecutor([&](QDBusConnection &bus) {
+        return accessCamera(bus, timeout);
+    });
 
     if (!result)
         qCDebug(lcCameraPortal) << "requestCameraPortalFd failed:" << result.error();
