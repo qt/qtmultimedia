@@ -18,7 +18,7 @@
 #  include <QtMultimedia/private/qpipewire_spa_compat_p.h>
 #endif
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 #  include <QtMultimedia/private/qcaptureslotregistry_p.h>
 #  include <QtMultimedia/private/qdmabufallocator_p.h>
 #  include <QtMultimedia/private/qdmabufsource_p.h>
@@ -34,7 +34,7 @@
 #ifndef QT_NO_DEBUG
 #  include <atomic>
 #endif
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 #  include <fcntl.h>
 #endif
 #include <iterator>
@@ -70,7 +70,7 @@ CameraMemory cameraMemoryFromEnvironment()
     if (value == "memfd")
         return CameraMemory::MemFd;
     if (value == "dmabuf") {
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
         return CameraMemory::DmaBuf;
 #else
         qCWarning(lcPipewireCameraStream)
@@ -129,7 +129,7 @@ std::optional<QByteArray> copyFrameData(const spa_buffer &buffer,
 {
     const spa_data &data = buffer.datas[0];
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     if (data.type == SPA_DATA_DmaBuf) {
         // A single plane, since each plane would otherwise need its own stride. A
         // compressed frame is a byte stream, so only raw frames depend on the layout.
@@ -160,7 +160,7 @@ std::optional<QByteArray> copyFrameData(const spa_buffer &buffer,
 
 } // namespace
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 namespace {
 
 // PipeWire links at most link.max-buffers, typically 16 (libcamera nodes are limited to 4).
@@ -340,23 +340,22 @@ void invalidateNodeDmaBufRegistry(std::shared_ptr<NodeDmaBufRegistry> &registry)
 } // namespace
 #endif
 
-QPipeWireVideoStream::QPipeWireVideoStream(QCameraContextManager &context, QByteArray targetObject,
-
-                                           QVideoFrameFormat::PixelFormat requestedPixelFormat,
-                                           QSize requestedSize, qreal requestedFrameRate,
-                                           DmaBufStrategy dmaBufStrategy)
-    : m_context(context),
-      m_targetObject(std::move(targetObject)),
-      m_requestedPixelFormat(requestedPixelFormat),
-      m_requestedSize(requestedSize),
-      m_requestedFrameRate(requestedFrameRate),
-      m_dmaBufStrategy(dmaBufStrategy)
+QPipeWireVideoStream::QPipeWireVideoStream(QPipeWireStreamContext &context,
+                                           VideoStreamConfig config)
+    : QPipeWireStream{ context },
+      m_targetObject(std::move(config.targetObject)),
+      m_mediaRole(std::move(config.mediaRole)),
+      m_streamName(std::move(config.streamName)),
+      m_requestedPixelFormat(config.pixelFormat),
+      m_requestedSize(config.size),
+      m_requestedFrameRate(config.frameRate),
+      m_dmaBufStrategy(config.dmaBufStrategy)
 {
 }
 
 QPipeWireVideoStream::~QPipeWireVideoStream()
 {
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     // Outside the loop lock: waits for releases that take it to requeue buffers.
     if (m_bufferRegistry)
         m_bufferRegistry->stop();
@@ -364,47 +363,7 @@ QPipeWireVideoStream::~QPipeWireVideoStream()
         m_nodeRegistry->stop();
 #endif
 
-    if (!m_stream)
-        return;
-
-    m_context.pwInstance().runWithEventLoopLock([&] {
-        pw_stream_disconnect(m_stream.get());
-        spa_hook_remove(&m_streamListener);
-        m_stream = {};
-    });
-}
-
-const pw_stream_events &QPipeWireVideoStream::streamEvents()
-{
-    QT_WARNING_PUSH
-    // QTBUG-129587: libpipewire 1.2.5 grew fields we do not set
-    QT_WARNING_DISABLE_GCC("-Wmissing-field-initializers")
-    QT_WARNING_DISABLE_CLANG("-Wmissing-field-initializers")
-    // clang-format off
-    static constexpr pw_stream_events events = {
-        .version = PW_VERSION_STREAM_EVENTS,
-        .state_changed = [](void *data, pw_stream_state o, pw_stream_state s, const char *err) {
-            reinterpret_cast<QPipeWireVideoStream *>(data)->onStateChanged(o, s, err);
-        },
-        .param_changed = [](void *data, uint32_t id, const spa_pod *param) {
-            reinterpret_cast<QPipeWireVideoStream *>(data)->onParamChanged(id, param);
-        },
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
-        .add_buffer = [](void *data, pw_buffer *buffer) {
-            reinterpret_cast<QPipeWireVideoStream *>(data)->onAddBuffer(buffer);
-        },
-        .remove_buffer = [](void *data, pw_buffer *buffer) {
-            reinterpret_cast<QPipeWireVideoStream *>(data)->removeNodeDmaBuf(buffer);
-        },
-#endif
-        .process = [](void *data) {
-            reinterpret_cast<QPipeWireVideoStream *>(data)->onProcess();
-        },
-    };
-    // clang-format on
-    QT_WARNING_POP
-
-    return events;
+    destroyStream();
 }
 
 namespace {
@@ -478,7 +437,7 @@ const spa_pod *buildFormatParam(std::array<uint8_t, 1024> &storage,
     spa_pod_builder_add(&builder, SPA_FORMAT_VIDEO_framerate,
                         SPA_POD_CHOICE_RANGE_Fraction(&rate.frac, &minRate, &rate.frac), 0);
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     if (linearModifier != LinearModifier::Off) {
         spa_pod_frame modifierChoice{};
         spa_pod_builder_prop(
@@ -504,11 +463,11 @@ const spa_pod *buildBuffersParam(std::array<uint8_t, 1024> &storage, BufferDataT
 
 bool offersDmaBuf(CameraMemory memory)
 {
-    return QT_PIPEWIRE_HAS_DMABUF_CAMERA
+    return QT_PIPEWIRE_HAS_DMABUF
             && (memory == CameraMemory::Auto || memory == CameraMemory::DmaBuf);
 }
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 // The Buffers param for stream-allocated DMA-BUFs. The stride is the one the camera node must
 // write frames with, so it is fixed here rather than read back from each frame.
 const spa_pod *buildDmaBufBuffersParam(std::array<uint8_t, 1024> &storage, int32_t size,
@@ -555,33 +514,25 @@ BufferDataTypes bufferDataTypes(CameraMemory memory)
 //
 bool QPipeWireVideoStream::start()
 {
-    Q_ASSERT(!m_stream);
+    Q_ASSERT(!pwStream());
 
     m_firstFrameTime.reset();
 
-    if (!m_context.isConnected())
+    if (!context().isConnected())
         return false;
 
     const spa_dict_item items[] = {
         SPA_DICT_ITEM_INIT(PW_KEY_MEDIA_TYPE, "Video"),
         SPA_DICT_ITEM_INIT(PW_KEY_MEDIA_CATEGORY, "Capture"),
-        SPA_DICT_ITEM_INIT(PW_KEY_MEDIA_ROLE, "Camera"),
+        SPA_DICT_ITEM_INIT(PW_KEY_MEDIA_ROLE, m_mediaRole.constData()),
         SPA_DICT_ITEM_INIT(PW_KEY_TARGET_OBJECT, m_targetObject.constData()),
     };
 
-    return m_context.pwInstance().runWithEventLoopLock([&] {
-        PwPropertiesHandle props = makeProperties(items);
-
-        m_stream = PwStreamHandle{
-            pw_stream_new(m_context.coreConnection().get(), "qt-camera", props.release()),
-        };
-        if (!m_stream) {
+    return context().runWithEventLoopLock([&] {
+        if (!createStream(m_streamName.constData(), makeProperties(items))) {
             qCWarning(lcPipewireCameraStream) << "pw_stream_new failed";
             return false;
         }
-
-        m_streamListener = {};
-        pw_stream_add_listener(m_stream.get(), &m_streamListener, &streamEvents(), this);
 
         const CameraMemory memory = cameraMemoryFromEnvironment();
 
@@ -596,7 +547,7 @@ bool QPipeWireVideoStream::start()
                 pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS);
         bool zeroCopy = false;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
         // PipeWire refuses to allocate the stream's DMA-BUFs for MJPEG, so compressed streams
         // keep the server's buffers.
         if (m_dmaBufStrategy == DmaBufStrategy::ClientAllocated && offersDmaBuf(memory)
@@ -634,13 +585,12 @@ bool QPipeWireVideoStream::start()
             params[paramCount++] = buildBuffersParam(buffersStorage, m_bufferDataTypes);
         }
 
-        const int status = pw_stream_connect(m_stream.get(), PW_DIRECTION_INPUT, PW_ID_ANY, flags,
+        const int status = pw_stream_connect(pwStream(), PW_DIRECTION_INPUT, PW_ID_ANY, flags,
                                              params.data(), paramCount);
         if (status < 0) {
             qCWarning(lcPipewireCameraStream)
                     << "pw_stream_connect failed:" << make_error_code(-status).message();
-            spa_hook_remove(&m_streamListener);
-            m_stream = {};
+            destroyStream();
             return false;
         }
 
@@ -667,7 +617,7 @@ void QPipeWireVideoStream::onStateChanged(pw_stream_state old, pw_stream_state s
     }
 }
 
-void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
+void QPipeWireVideoStream::onParamChanged(spa_param_type id, const spa_pod *param)
 {
     if (!param || id != SPA_PARAM_Format)
         return;
@@ -682,7 +632,7 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
     QSize size;
     QVideoFrameFormat::PixelFormat pixelFormat = QVideoFrameFormat::Format_Invalid;
     spa_fraction framerate{};
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     bool fixationRequired = false;
 #endif
 
@@ -694,7 +644,7 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
         pixelFormat = toQtPixelFormat(info.info.raw.format);
         framerate = info.info.raw.framerate;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
         // Without a modifier, the layout is implicit: the linear layout of the buffers the
         // stream or the node allocated.
         m_dmaBufReadable = (info.info.raw.flags & SPA_VIDEO_FLAG_MODIFIER)
@@ -720,7 +670,7 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
         size = QSize(int(info.info.mjpg.size.width), int(info.info.mjpg.size.height));
         pixelFormat = QVideoFrameFormat::Format_Jpeg;
         framerate = info.info.mjpg.framerate;
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
         m_dmaBufReadable = true;
 #endif
         break;
@@ -729,7 +679,7 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
         return;
     }
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     if (!m_dmaBufReadable && !fixationRequired) {
         // A DMABUF that is not linear cannot be read here. Where mapped memory is
         // also on offer, renegotiate without DMABUF rather than dropping every frame.
@@ -741,12 +691,12 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
             const spa_pod *params[] = {
                 buildBuffersParam(buffersBuffer, m_bufferDataTypes),
             };
-            pw_stream_update_params(m_stream.get(), params, std::size(params));
+            pw_stream_update_params(pwStream(), params, std::size(params));
         }
     }
 #endif
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     if (m_dmaBufAllocator && !m_bufferRegistry && !fixationRequired
         && pixelFormat != QVideoFrameFormat::Format_Invalid) {
         allocateDmaBufBuffers(size, pixelFormat);
@@ -771,7 +721,7 @@ void QPipeWireVideoStream::onParamChanged(uint32_t id, const spa_pod *param)
     m_frameFormat = std::move(frameFormat);
 }
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 void QPipeWireVideoStream::confirmDmaBufModifier(spa_video_format format, spa_rectangle size)
 {
     QT_WARNING_PUSH
@@ -801,11 +751,11 @@ void QPipeWireVideoStream::confirmDmaBufModifier(spa_video_format format, spa_re
     QT_WARNING_POP
 
     const spa_pod *params[] = { pod };
-    pw_stream_update_params(m_stream.get(), params, std::size(params));
+    pw_stream_update_params(pwStream(), params, std::size(params));
 }
 #endif
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 void QPipeWireVideoStream::allocateDmaBufBuffers(QSize size,
                                                  QVideoFrameFormat::PixelFormat pixelFormat)
 {
@@ -833,14 +783,14 @@ void QPipeWireVideoStream::allocateDmaBufBuffers(QSize size,
         return;
     }
 
-    m_bufferRegistry = std::make_shared<DmaBufBufferRegistry>(
-            std::move(buffers), stride, m_context.pwInstance(), m_stream.get());
+    m_bufferRegistry = std::make_shared<DmaBufBufferRegistry>(std::move(buffers), stride,
+                                                              context().pwInstance(), pwStream());
 
     std::array<uint8_t, 1024> storage{};
     const spa_pod *params[] = {
         buildDmaBufBuffersParam(storage, int32_t(bufferSize), int32_t(stride)),
     };
-    pw_stream_update_params(m_stream.get(), params, std::size(params));
+    pw_stream_update_params(pwStream(), params, std::size(params));
 }
 
 void QPipeWireVideoStream::onAddBuffer(pw_buffer *buffer)
@@ -856,7 +806,7 @@ void QPipeWireVideoStream::onAddBuffer(pw_buffer *buffer)
     }
 
     m_bufferRegistry->bindBuffer(buffer);
-    pw_stream_queue_buffer(m_stream.get(), buffer);
+    pw_stream_queue_buffer(pwStream(), buffer);
 }
 
 void QPipeWireVideoStream::addNodeDmaBuf(pw_buffer *buffer)
@@ -881,7 +831,7 @@ void QPipeWireVideoStream::addNodeDmaBuf(pw_buffer *buffer)
     invalidateNodeDmaBufRegistry(m_nodeRegistry);
 }
 
-void QPipeWireVideoStream::removeNodeDmaBuf(pw_buffer *buffer)
+void QPipeWireVideoStream::onRemoveBuffer(pw_buffer *buffer)
 {
     using namespace QtMultimediaPrivate;
     const auto node = ranges::find_if(m_nodeDmaBufs, [&](const NodeDmaBuf &candidate) {
@@ -947,8 +897,8 @@ bool QPipeWireVideoStream::emitNodeDmaBufFrame(pw_buffer *pwBuffer,
     if (!m_nodeRegistry) {
         if (m_nodeDmaBufs.size() > kNodeDmaBufCapacity)
             return false;
-        m_nodeRegistry = std::make_shared<NodeDmaBufRegistry>(
-                m_nodeDmaBufs.size(), m_context.pwInstance(), m_stream.get());
+        m_nodeRegistry = std::make_shared<NodeDmaBufRegistry>(m_nodeDmaBufs.size(),
+                                                              context().pwInstance(), pwStream());
     }
 
     std::unique_ptr<QAbstractVideoBuffer> videoBuffer;
@@ -979,7 +929,7 @@ bool QPipeWireVideoStream::emitNodeDmaBufFrame(pw_buffer *pwBuffer,
 
 void QPipeWireVideoStream::onProcess()
 {
-    pw_buffer *pwBuffer = pw_stream_dequeue_buffer(m_stream.get());
+    pw_buffer *pwBuffer = pw_stream_dequeue_buffer(pwStream());
     if (!pwBuffer) {
         // The producer is ahead of us; dropping is better than blocking the
         // graph.
@@ -991,7 +941,7 @@ void QPipeWireVideoStream::onProcess()
 
     spa_buffer *buffer = pwBuffer->buffer;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     // A frame that wraps the buffer takes over its requeue, through its capture slot.
     if (frameFormat.isValid() && buffer->n_datas == 1 && buffer->datas[0].type == SPA_DATA_DmaBuf
         && (m_bufferRegistry ? emitDmaBufFrame(pwBuffer, frameFormat)
@@ -1026,7 +976,7 @@ void QPipeWireVideoStream::onProcess()
         }
     }
 
-    pw_stream_queue_buffer(m_stream.get(), pwBuffer);
+    pw_stream_queue_buffer(pwStream(), pwBuffer);
 }
 
 } // namespace QtPipeWire
