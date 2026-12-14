@@ -255,7 +255,7 @@ static auto resolveHostBuffer(pw_buffer *b, const QAudioFormat &format)
 
 void QPipewireAudioSinkStream::processRingbuffer() noexcept Q_DECL_NONBLOCKING_FUNCTION
 {
-    struct pw_buffer *b = pw_stream_dequeue_buffer(m_stream.get());
+    struct pw_buffer *b = pw_stream_dequeue_buffer(pwStream());
     if (!b) {
         qCritical() << "pw_stream_dequeue_buffer failed";
         return;
@@ -299,7 +299,7 @@ void QPipewireAudioSinkStream::processRingbuffer() noexcept Q_DECL_NONBLOCKING_F
 void QPipewireAudioSinkStream::processCallback() noexcept Q_DECL_NONBLOCKING_FUNCTION
 {
     using namespace QtMultimediaPrivate;
-    struct pw_buffer *b = pw_stream_dequeue_buffer(m_stream.get());
+    struct pw_buffer *b = pw_stream_dequeue_buffer(pwStream());
     if (!b) {
         qCritical() << "pw_stream_dequeue_buffer failed";
         return;
@@ -312,10 +312,10 @@ void QPipewireAudioSinkStream::processCallback() noexcept Q_DECL_NONBLOCKING_FUN
     queueBuffer(b, requestedSamples);
 }
 
-void QPipewireAudioSinkStream::stateChanged(pw_stream_state oldState, pw_stream_state state,
-                                            const char *)
+void QPipewireAudioSinkStream::onStateChanged(pw_stream_state oldState, pw_stream_state state,
+                                              const char *)
 {
-    qCDebug(lcPipewireAudioSink) << "QPipewireAudioSinkStream::stateChanged" << oldState << state;
+    qCDebug(lcPipewireAudioSink) << "QPipewireAudioSinkStream::onStateChanged" << oldState << state;
 
     switch (state) {
     case pw_stream_state::PW_STREAM_STATE_UNCONNECTED: {
@@ -353,7 +353,7 @@ void QPipewireAudioSinkStream::queueBuffer(pw_buffer *b, uint64_t samplesWritten
     buf->datas[0].chunk->stride = m_format.bytesPerSample() * m_format.channelCount();
     buf->datas[0].chunk->size = samplesWritten * m_format.bytesPerSample();
 
-    pw_stream_queue_buffer(m_stream.get(), b);
+    pw_stream_queue_buffer(pwStream(), b);
 }
 
 void QPipewireAudioSinkStream::fakeXRun()
