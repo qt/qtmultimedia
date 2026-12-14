@@ -44,6 +44,7 @@ qt_add_qml_module(qml-camera-advanced
         QuickControls.qml
         AllCameraControls.qml
         InfoPage.qml
+        FormatCard.qml
         SettingsPanel.qml
         SettingsPanelButton.qml
         ImageCaptureSettings.qml

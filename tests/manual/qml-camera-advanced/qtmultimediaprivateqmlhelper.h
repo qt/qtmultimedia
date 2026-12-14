@@ -4,10 +4,12 @@
 #ifndef QTMULTIMEDIAPRIVATEQMLHELPER_H
 #define QTMULTIMEDIAPRIVATEQMLHELPER_H
 
+#include <QtMultimedia/qcameradevice.h>
 #include <QtQml/qqmlregistration.h>
 #include <QtCore/qobject.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
+#include <QtCore/qvariant.h>
 
 #include <optional>
 
@@ -55,6 +57,16 @@ public:
 
     // Takes a QVideoFrameFormat::PixelFormat value, which is not exposed to QML.
     [[nodiscard]] Q_INVOKABLE QString pixelFormatName(int pixelFormat) const;
+
+    // The members of the QCameraFormat that its public API does not expose, as strings: colorRange,
+    // yuvMatrix, colorPrimaries and transferFunction.
+    [[nodiscard]] Q_INVOKABLE QVariantMap cameraFormatDetails(const QCameraFormat &format) const;
+
+    // Whether the formats are equal in every member of QCameraFormatPrivate, unlike
+    // QCameraFormat::operator==, which ignores the members that its public API does not expose.
+    [[nodiscard]] Q_INVOKABLE bool cameraFormatsIdentical(
+        const QCameraFormat &a,
+        const QCameraFormat &b) const;
 
     [[nodiscard]] static QStringList graphicsApiNames();
     [[nodiscard]] static QString graphicsApiDisplayName(int api);
