@@ -54,7 +54,9 @@ ColumnLayout {
                     textRole: "text"
                     displayText: top.camera.cameraFormatToString(top.camera.cameraFormat)
                     currentIndex: model.findIndex(
-                        (item) => item.text === top.camera.cameraFormatToString(top.camera.cameraFormat))
+                        (item) => QtMultimediaPrivate.cameraFormatsIdentical(
+                            item.value,
+                            top.camera.cameraFormat))
                     onActivated: index => {
                         top.camera.cameraFormat = model[index].value
                     }

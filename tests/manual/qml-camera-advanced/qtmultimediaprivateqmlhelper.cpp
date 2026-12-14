@@ -4,6 +4,7 @@
 #include "qtmultimediaprivateqmlhelper.h"
 
 #include <QtMultimedia/qvideoframeformat.h>
+#include <QtMultimedia/private/qcameradevice_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 #include <QtCore/qsettings.h>
 #include <QtQuick/qquickwindow.h>
@@ -15,6 +16,80 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+QString colorRangeName(QVideoFrameFormat::ColorRange colorRange)
+{
+    switch (colorRange) {
+    case QVideoFrameFormat::ColorRange::ColorRange_Video:
+        return u"video"_s;
+    case QVideoFrameFormat::ColorRange::ColorRange_Full:
+        return u"full"_s;
+    case QVideoFrameFormat::ColorRange::ColorRange_Unknown:
+        break;
+    }
+    return u"unknown"_s;
+}
+
+QString yuvMatrixName(QCameraFormatPrivate::YuvMatrix yuvMatrix)
+{
+    switch (yuvMatrix) {
+    case QCameraFormatPrivate::YuvMatrix::Bt601:
+        return u"BT.601"_s;
+    case QCameraFormatPrivate::YuvMatrix::Bt709:
+        return u"BT.709"_s;
+    case QCameraFormatPrivate::YuvMatrix::Bt2020:
+        return u"BT.2020"_s;
+    case QCameraFormatPrivate::YuvMatrix::Other:
+        return u"other"_s;
+    case QCameraFormatPrivate::YuvMatrix::Unknown:
+        break;
+    }
+    return u"unknown"_s;
+}
+
+QString colorPrimariesName(QCameraFormatPrivate::ColorPrimaries colorPrimaries)
+{
+    switch (colorPrimaries) {
+    case QCameraFormatPrivate::ColorPrimaries::Bt709:
+        return u"BT.709"_s;
+    case QCameraFormatPrivate::ColorPrimaries::Bt601:
+        return u"BT.601"_s;
+    case QCameraFormatPrivate::ColorPrimaries::Bt2020:
+        return u"BT.2020"_s;
+    case QCameraFormatPrivate::ColorPrimaries::DisplayP3:
+        return u"Display P3"_s;
+    case QCameraFormatPrivate::ColorPrimaries::Other:
+        return u"other"_s;
+    case QCameraFormatPrivate::ColorPrimaries::Unknown:
+        break;
+    }
+    return u"unknown"_s;
+}
+
+QString transferFunctionName(QCameraFormatPrivate::TransferFunction transferFunction)
+{
+    switch (transferFunction) {
+    case QCameraFormatPrivate::TransferFunction::Srgb:
+        return u"sRGB"_s;
+    case QCameraFormatPrivate::TransferFunction::Bt709:
+        return u"BT.709"_s;
+    case QCameraFormatPrivate::TransferFunction::Smpte240m:
+        return u"SMPTE 240M"_s;
+    case QCameraFormatPrivate::TransferFunction::Hlg:
+        return u"HLG"_s;
+    case QCameraFormatPrivate::TransferFunction::Pq:
+        return u"PQ"_s;
+    case QCameraFormatPrivate::TransferFunction::AppleLog:
+        return u"Apple Log"_s;
+    case QCameraFormatPrivate::TransferFunction::Linear:
+        return u"linear"_s;
+    case QCameraFormatPrivate::TransferFunction::Other:
+        return u"other"_s;
+    case QCameraFormatPrivate::TransferFunction::Unknown:
+        break;
+    }
+    return u"unknown"_s;
+}
 
 [[nodiscard]] QString preferredBackendKey()
 {
@@ -161,6 +236,31 @@ QString QtMultimediaPrivateQmlHelper::pixelFormatName(int pixelFormat) const
     if (name.isEmpty())
         return u"Unrecognized pixel format (%1)"_s.arg(pixelFormat);
     return name;
+}
+
+QVariantMap QtMultimediaPrivateQmlHelper::cameraFormatDetails(const QCameraFormat &format) const
+{
+    const QCameraFormatPrivate *formatPrivate = QCameraFormatPrivate::handle(format);
+    if (!formatPrivate)
+        return {};
+
+    return {
+        { u"colorRange"_s, colorRangeName(formatPrivate->colorRange) },
+        { u"yuvMatrix"_s, yuvMatrixName(formatPrivate->yuvMatrix) },
+        { u"colorPrimaries"_s, colorPrimariesName(formatPrivate->colorPrimaries) },
+        { u"transferFunction"_s, transferFunctionName(formatPrivate->transferFunction) },
+    };
+}
+
+bool QtMultimediaPrivateQmlHelper::cameraFormatsIdentical(
+    const QCameraFormat &a,
+    const QCameraFormat &b) const
+{
+    const QCameraFormatPrivate *aPrivate = QCameraFormatPrivate::handle(a);
+    const QCameraFormatPrivate *bPrivate = QCameraFormatPrivate::handle(b);
+    if (!aPrivate || !bPrivate)
+        return aPrivate == bPrivate;
+    return QCameraFormatPrivate::isIdentical(*aPrivate, *bPrivate);
 }
 
 QString QtMultimediaPrivateQmlHelper::graphicsApiDisplayName(int api)

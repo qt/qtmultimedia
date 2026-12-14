@@ -238,28 +238,31 @@ ColumnLayout {
 
         Frame {
             anchors.fill: parent
-            implicitHeight: 160
+            implicitHeight: 320
             padding: 1
 
             ListView {
                 id: videoFormatsListView
                 anchors.fill: parent
+                anchors.margins: 6
                 clip: true
+                spacing: 6
                 ScrollBar.vertical: ScrollBar {}
 
+                // In the order of QCameraDevice::videoFormats, so that the cards are in the order of
+                // the index.
                 model: top.selectedDevice
                     ? top.selectedDevice.videoFormats
-                        .slice()
-                        .sort((a, b) => top.camera.customCameraFormatSortDelegate(a, b))
+                        .map((format, index) => ({ format: format, index: index }))
                     : []
 
-                delegate: ItemDelegate {
+                delegate: FormatCard {
                     required property var modelData
 
                     width: ListView.view.width
-                    height: implicitHeight - 8
-                    text: top.camera.cameraFormatToString(modelData)
-                    hoverEnabled: false
+                    camera: top.camera
+                    format: modelData.format
+                    formatIndex: modelData.index
                 }
 
                 Label {
