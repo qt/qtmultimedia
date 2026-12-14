@@ -20,25 +20,20 @@ using ShutdownPolicy = QPlatformAudioIOStream::ShutdownPolicy;
 using namespace std::chrono_literals;
 using namespace Qt::Literals;
 
-QPipewireAudioSourceStream::QPipewireAudioSourceStream(QAudioDevice device, const QAudioFormat &format,
-                                                       std::optional<qsizetype> ringbufferSize,
-                                                       QPipewireAudioSource *parent,
-                                                       float volume,
-                                                       std::optional<NativePeriodFrames> nativePeriodFrames
-                                                       ):
-    QPipewireAudioStream {
-        format,
-    },
-    QPlatformAudioSourceStream {
-        std::move(device),
-        format,
-        ringbufferSize,
-        nativePeriodFrames,
-        volume,
-    },
-    m_parent {
-        parent,
-    }
+QPipewireAudioSourceStream::QPipewireAudioSourceStream(
+        QAudioDevice device, const QAudioFormat &format, std::optional<qsizetype> ringbufferSize,
+        QPipewireAudioSource *parent, float volume,
+        std::optional<NativePeriodFrames> nativePeriodFrames)
+    : QPipewireAudioStream{
+          *QAudioContextManager::instance(),
+          format,
+      },
+      QPlatformAudioSourceStream{
+          std::move(device), format, ringbufferSize, nativePeriodFrames, volume,
+      },
+      m_parent{
+          parent,
+      }
 {
     m_xrunNotification = m_xrunOccurred.callOnActivated([this] {
         if (isStopRequested())

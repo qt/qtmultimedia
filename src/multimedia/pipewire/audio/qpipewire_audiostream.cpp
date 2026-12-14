@@ -32,7 +32,9 @@ QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
 
-QPipewireAudioStream::QPipewireAudioStream(const QAudioFormat &format) : m_format{ format }
+QPipewireAudioStream::QPipewireAudioStream(QAudioContextManager &context,
+                                           const QAudioFormat &format)
+    : m_format{ format }, m_context{ context }
 {
 }
 
@@ -78,19 +80,23 @@ void QPipewireAudioStream::createStream(QSpan<spa_dict_item> extraProperties,
         });
     }
 
-    QAudioContextManager::withEventLoopLock([&] {
+    m_context.runWithEventLoopLock([&] {
         m_stream = PwStreamHandle{
-            pw_stream_new_simple(QAudioContextManager::getEventLoop(), streamName,
-                                 makeProperties(properties).release(), &stream_events, this),
+            pw_stream_new(m_context.coreConnection().get(), streamName,
+                          makeProperties(properties).release()),
         };
+        if (m_stream) {
+            m_streamListener = {};
+            pw_stream_add_listener(m_stream.get(), &m_streamListener, &stream_events, this);
+        }
     });
     if (!m_stream)
-        qWarning() << "pw_stream_new_simple failed" << make_error_code().message();
+        qWarning() << "pw_stream_new failed" << make_error_code().message();
 }
 
 bool QPipewireAudioStream::connectStream(ObjectSerial target, spa_direction direction)
 {
-    int status = QAudioContextManager::withEventLoopLock([&] {
+    int status = m_context.runWithEventLoopLock([&] {
         std::optional<ObjectId> targetNodeId =
                 QAudioContextManager::deviceMonitor().findObjectId(target);
         if (!targetNodeId)
@@ -129,7 +135,7 @@ bool QPipewireAudioStream::connectStream(ObjectSerial target, spa_direction dire
 
 void QPipewireAudioStream::suspend()
 {
-    int status = QAudioContextManager::withEventLoopLock([&] {
+    int status = m_context.runWithEventLoopLock([&] {
         return pw_stream_set_active(m_stream.get(), false);
     });
     if (status < 0)
@@ -138,7 +144,7 @@ void QPipewireAudioStream::suspend()
 
 void QPipewireAudioStream::resume()
 {
-    int status = QAudioContextManager::withEventLoopLock([&] {
+    int status = m_context.runWithEventLoopLock([&] {
         m_skipNextTickDiscontinuity = true;
         return pw_stream_set_active(m_stream.get(), true);
     });
@@ -151,8 +157,9 @@ void QPipewireAudioStream::disconnectStream()
     if (!m_stream)
         return;
 
-    int status = QAudioContextManager::withEventLoopLock([&] {
+    int status = m_context.runWithEventLoopLock([&] {
         int status = pw_stream_disconnect(m_stream.get());
+        spa_hook_remove(&m_streamListener);
         m_stream = {};
         return status;
     });
@@ -170,7 +177,7 @@ void QPipewireAudioStream::resetStream()
         return;
     }
 
-    QAudioContextManager::withEventLoopLock([&] {
+    m_context.runWithEventLoopLock([&] {
         if (m_deviceRemovalObserver)
             unregisterDeviceObserver();
         m_self = {};

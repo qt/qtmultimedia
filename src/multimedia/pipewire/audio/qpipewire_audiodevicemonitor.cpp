@@ -594,8 +594,8 @@ QAudioDeviceMonitor::PendingNodeRecord::PendingNodeRecord(ObjectId object, Objec
             shared_results->emplace_back(*format);
     };
 
-    QAudioContextManager::withEventLoopLock([&] {
-        QAudioContextManager *context = QAudioContextManager::instance();
+    QAudioContextManager *context = QAudioContextManager::instance();
+    context->runWithEventLoopLock([&] {
         PwNodeHandle nodeProxy = context->bindNode(object);
 
         enumFormatListener = std::make_unique<NodeEventListener>(std::move(nodeProxy),
