@@ -185,7 +185,7 @@ void QPipewireAudioSourceStream::finalizeStream()
 
 void QPipewireAudioSourceStream::processRingbuffer() noexcept Q_DECL_NONBLOCKING_FUNCTION
 {
-    struct pw_buffer *b = pw_stream_dequeue_buffer(m_stream.get());
+    struct pw_buffer *b = pw_stream_dequeue_buffer(pwStream());
     if (!b) {
         qCritical() << "pw_stream_dequeue_buffer failed";
         return;
@@ -208,13 +208,13 @@ void QPipewireAudioSourceStream::processRingbuffer() noexcept Q_DECL_NONBLOCKING
 
     uint64_t framesWritten = QPlatformAudioSourceStream::process(buffer, numberOfFrames);
     addFramesHandled(framesWritten);
-    pw_stream_queue_buffer(m_stream.get(), b);
+    pw_stream_queue_buffer(pwStream(), b);
 }
 
 void QPipewireAudioSourceStream::processCallback() noexcept Q_DECL_NONBLOCKING_FUNCTION
 {
     using namespace QtMultimediaPrivate;
-    struct pw_buffer *b = pw_stream_dequeue_buffer(m_stream.get());
+    struct pw_buffer *b = pw_stream_dequeue_buffer(pwStream());
     if (!b) {
         qCritical() << "pw_stream_dequeue_buffer failed";
         return;
@@ -235,7 +235,7 @@ void QPipewireAudioSourceStream::processCallback() noexcept Q_DECL_NONBLOCKING_F
     runAudioCallback(*m_audioCallback, buffer, m_format, volume());
 
     addFramesHandled(numberOfFrames);
-    pw_stream_queue_buffer(m_stream.get(), b);
+    pw_stream_queue_buffer(pwStream(), b);
 }
 
 void QPipewireAudioSourceStream::handleDeviceRemoved()
@@ -248,8 +248,8 @@ void QPipewireAudioSourceStream::handleDeviceRemoved()
     QPlatformAudioSourceStream::handleIOError(std::exchange(m_parent, nullptr));
 }
 
-void QPipewireAudioSourceStream::stateChanged(pw_stream_state /*oldState*/, pw_stream_state state,
-                                              const char * /*error*/)
+void QPipewireAudioSourceStream::onStateChanged(pw_stream_state /*oldState*/, pw_stream_state state,
+                                                const char * /*error*/)
 {
     switch (state) {
     case pw_stream_state::PW_STREAM_STATE_UNCONNECTED:

@@ -32,9 +32,9 @@ QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
 
-QPipewireAudioStream::QPipewireAudioStream(QAudioContextManager &context,
+QPipewireAudioStream::QPipewireAudioStream(QPipeWireStreamContext &context,
                                            const QAudioFormat &format)
-    : m_format{ format }, m_context{ context }
+    : QPipeWireStream{ context }, m_format{ format }
 {
 }
 
@@ -44,27 +44,7 @@ void QPipewireAudioStream::createStream(QSpan<spa_dict_item> extraProperties,
                                         std::optional<NativePeriodFrames> nativePeriodFrames,
                                         const char *streamName, StreamType type)
 {
-    stream_events.version = PW_VERSION_STREAM_EVENTS;
-
-    switch (type) {
-    case StreamType::Ringbuffer:
-        stream_events.process = [](void *userData) {
-            reinterpret_cast<QPipewireAudioStream *>(userData)->processRingbuffer();
-        };
-        break;
-    case StreamType::Callback:
-        stream_events.process = [](void *userData) {
-            reinterpret_cast<QPipewireAudioStream *>(userData)->processCallback();
-        };
-        break;
-    default:
-        Q_UNREACHABLE_RETURN();
-    };
-
-    stream_events.state_changed = [](void *userData, pw_stream_state old, pw_stream_state state,
-                                     const char *error) {
-        reinterpret_cast<QPipewireAudioStream *>(userData)->stateChanged(old, state, error);
-    };
+    m_streamType = type;
 
     std::vector<spa_dict_item> properties{
         { PW_KEY_MEDIA_TYPE, "Audio" },
@@ -80,23 +60,24 @@ void QPipewireAudioStream::createStream(QSpan<spa_dict_item> extraProperties,
         });
     }
 
-    m_context.runWithEventLoopLock([&] {
-        m_stream = PwStreamHandle{
-            pw_stream_new(m_context.coreConnection().get(), streamName,
-                          makeProperties(properties).release()),
-        };
-        if (m_stream) {
-            m_streamListener = {};
-            pw_stream_add_listener(m_stream.get(), &m_streamListener, &stream_events, this);
-        }
-    });
-    if (!m_stream)
+    if (!QPipeWireStream::createStream(streamName, makeProperties(properties)))
         qWarning() << "pw_stream_new failed" << make_error_code().message();
+}
+
+void QPipewireAudioStream::onProcess()
+{
+    switch (m_streamType) {
+    case StreamType::Ringbuffer:
+        return processRingbuffer();
+    case StreamType::Callback:
+        return processCallback();
+    }
+    Q_UNREACHABLE_RETURN();
 }
 
 bool QPipewireAudioStream::connectStream(ObjectSerial target, spa_direction direction)
 {
-    int status = m_context.runWithEventLoopLock([&] {
+    int status = context().runWithEventLoopLock([&] {
         std::optional<ObjectId> targetNodeId =
                 QAudioContextManager::deviceMonitor().findObjectId(target);
         if (!targetNodeId)
@@ -119,7 +100,7 @@ bool QPipewireAudioStream::connectStream(ObjectSerial target, spa_direction dire
         };
 
         return pw_stream_connect(
-                m_stream.get(), direction, targetNodeId->value,
+                pwStream(), direction, targetNodeId->value,
                 pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS
                                 | PW_STREAM_FLAG_RT_PROCESS | PW_STREAM_FLAG_DONT_RECONNECT),
                 params.data(), params.size());
@@ -135,8 +116,8 @@ bool QPipewireAudioStream::connectStream(ObjectSerial target, spa_direction dire
 
 void QPipewireAudioStream::suspend()
 {
-    int status = m_context.runWithEventLoopLock([&] {
-        return pw_stream_set_active(m_stream.get(), false);
+    int status = context().runWithEventLoopLock([&] {
+        return pw_stream_set_active(pwStream(), false);
     });
     if (status < 0)
         qWarning() << "pw_stream_set_active failed" << make_error_code(-status).message();
@@ -144,9 +125,9 @@ void QPipewireAudioStream::suspend()
 
 void QPipewireAudioStream::resume()
 {
-    int status = m_context.runWithEventLoopLock([&] {
+    int status = context().runWithEventLoopLock([&] {
         m_skipNextTickDiscontinuity = true;
-        return pw_stream_set_active(m_stream.get(), true);
+        return pw_stream_set_active(pwStream(), true);
     });
     if (status < 0)
         qWarning() << "pw_stream_set_active failed" << make_error_code(-status).message();
@@ -154,15 +135,10 @@ void QPipewireAudioStream::resume()
 
 void QPipewireAudioStream::disconnectStream()
 {
-    if (!m_stream)
+    if (!pwStream())
         return;
 
-    int status = m_context.runWithEventLoopLock([&] {
-        int status = pw_stream_disconnect(m_stream.get());
-        spa_hook_remove(&m_streamListener);
-        m_stream = {};
-        return status;
-    });
+    const int status = destroyStream();
     if (status < 0)
         qWarning() << "pw_stream_disconnect failed" << make_error_code(-status).message();
 }
@@ -177,7 +153,7 @@ void QPipewireAudioStream::resetStream()
         return;
     }
 
-    m_context.runWithEventLoopLock([&] {
+    context().runWithEventLoopLock([&] {
         if (m_deviceRemovalObserver)
             unregisterDeviceObserver();
         m_self = {};
@@ -186,7 +162,7 @@ void QPipewireAudioStream::resetStream()
 
 bool QPipewireAudioStream::hasStream() const
 {
-    return bool(m_stream);
+    return pwStream() != nullptr;
 }
 
 bool QPipewireAudioStream::registerDeviceObserver(ObjectSerial nodeSerial)
@@ -217,7 +193,7 @@ void QPipewireAudioStream::performXRunDetection(uint64_t framesPerBuffer) noexce
         return;
 
     struct pw_time time_info = {};
-    int status = pw_stream_get_time_n(m_stream.get(), &time_info, sizeof(pw_time));
+    int status = pw_stream_get_time_n(pwStream(), &time_info, sizeof(pw_time));
     if (status < 0) {
         if (pw_check_library_version(0, 3, 50))
             return; // no xrun detection on ancient pipewire

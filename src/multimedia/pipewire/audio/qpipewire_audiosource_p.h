@@ -71,7 +71,7 @@ private:
     void processRingbuffer() noexcept Q_DECL_NONBLOCKING_FUNCTION override;
     void processCallback() noexcept Q_DECL_NONBLOCKING_FUNCTION override;
     void handleDeviceRemoved() override;
-    void stateChanged(pw_stream_state old, pw_stream_state state, const char *error) override;
+    void onStateChanged(pw_stream_state old, pw_stream_state state, const char *error) override;
     void finalizeStream() override;
 
     void disconnectStream();

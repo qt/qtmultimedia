@@ -19,6 +19,7 @@
 #include <QtMultimedia/private/qpipewire_metadatamonitor_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
 #include <QtMultimedia/private/qpipewire_registry_p.h>
+#include <QtMultimedia/private/qpipewire_streamcontext_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
 #include <QtMultimedia/private/qpipewire_instance_p.h>
 #include <QtCore/qglobal.h>
@@ -33,25 +34,20 @@ namespace QtPipeWire {
 
 struct QPipewireAudioStream;
 
-class QAudioContextManager final : private QPipewireRegistryObserver,
+class QAudioContextManager final : public QPipeWireStreamContext,
+                                   private QPipewireRegistryObserver,
                                    private QPipewireDefaultDeviceObserver
 {
 public:
     QAudioContextManager();
-    ~QAudioContextManager();
+    ~QAudioContextManager() override;
 
     static bool minimumRequirementMet();
 
     static QAudioContextManager *instance();
-    bool isConnected() const;
+    bool isConnected() const override;
 
-    QPipeWireInstance &pwInstance() const { return *m_pwInstance; }
-
-    template <typename Closure>
-    auto runWithEventLoopLock(Closure &&c) const
-    {
-        return pwInstance().runWithEventLoopLock(std::forward<Closure>(c));
-    }
+    QPipeWireInstance &pwInstance() const override { return *m_pwInstance; }
 
     static QAudioDeviceMonitor &deviceMonitor();
 
@@ -64,7 +60,7 @@ public:
     void registerStreamReference(std::shared_ptr<QPipewireAudioStream>);
     void unregisterStreamReference(const std::shared_ptr<QPipewireAudioStream> &);
 
-    const PwCoreConnectionHandle &coreConnection() const;
+    const PwCoreConnectionHandle &coreConnection() const override;
 
 private:
     const std::shared_ptr<QPipeWireInstance> m_pwInstance;

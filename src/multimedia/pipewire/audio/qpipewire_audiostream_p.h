@@ -17,6 +17,8 @@
 
 #include <QtMultimedia/private/qaudiosystem_p.h>
 #include <QtMultimedia/private/qpipewire_audiodevicemonitor_p.h>
+#include <QtMultimedia/private/qpipewire_stream_p.h>
+#include <QtMultimedia/private/qpipewire_streamcontext_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
 #include <QtMultimedia/qaudioformat.h>
 #include <QtCore/qglobal.h>
@@ -29,18 +31,15 @@ namespace QtPipeWire {
 
 using QtMultimediaPrivate::NativePeriodFrames;
 
-class QAudioContextManager;
-
-struct QPipewireAudioStream : std::enable_shared_from_this<QPipewireAudioStream>
+struct QPipewireAudioStream : QPipeWireStream, std::enable_shared_from_this<QPipewireAudioStream>
 {
 protected:
-    QPipewireAudioStream(QAudioContextManager &, const QAudioFormat &);
+    QPipewireAudioStream(QPipeWireStreamContext &, const QAudioFormat &);
     ~QPipewireAudioStream();
 
     Q_DISABLE_COPY_MOVE(QPipewireAudioStream)
 
     const QAudioFormat m_format;
-    QAudioContextManager &m_context;
 
     enum class StreamType : uint8_t
     {
@@ -66,13 +65,9 @@ protected:
     // stream callbacks
     virtual void processRingbuffer() = 0;
     virtual void processCallback() = 0;
-    virtual void stateChanged(pw_stream_state oldState, pw_stream_state state,
-                              const char *error) = 0;
+    void onProcess() final;
 
-    // stream members
-    pw_stream_events stream_events{};
-    spa_hook m_streamListener{};
-    PwStreamHandle m_stream;
+    StreamType m_streamType = StreamType::Ringbuffer;
 
     // device observer
     [[nodiscard]] bool registerDeviceObserver(ObjectSerial);
