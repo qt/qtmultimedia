@@ -138,9 +138,17 @@ bool QPipeWireCamera::startStream()
     }
 
     m_stream = std::make_unique<QPipeWireVideoStream>(
-            context, *target, m_cameraFormat.pixelFormat(), m_cameraFormat.resolution(),
-            m_cameraFormat.maxFrameRate(),
-            QCameraContextManager::deviceMonitor().dmaBufStrategy(m_cameraDevice.id()));
+            context,
+            QPipeWireVideoStream::VideoStreamConfig{
+                    .targetObject = *target,
+                    .mediaRole = "Camera"_ba,
+                    .streamName = "qt-camera"_ba,
+                    .pixelFormat = m_cameraFormat.pixelFormat(),
+                    .size = m_cameraFormat.resolution(),
+                    .frameRate = m_cameraFormat.maxFrameRate(),
+                    .dmaBufStrategy = QCameraContextManager::deviceMonitor().dmaBufStrategy(
+                            m_cameraDevice.id()),
+            });
 
     connect(m_stream.get(), &QPipeWireVideoStream::newVideoFrame, this,
             [this](const QVideoFrame &frame) {

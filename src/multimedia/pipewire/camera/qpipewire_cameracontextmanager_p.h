@@ -20,6 +20,7 @@
 #include <QtMultimedia/private/qpipewire_metadatamonitor_p.h>
 #include <QtMultimedia/private/qpipewire_registry_support_p.h>
 #include <QtMultimedia/private/qpipewire_registry_p.h>
+#include <QtMultimedia/private/qpipewire_streamcontext_p.h>
 #include <QtMultimedia/private/qpipewire_support_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtCore/qglobal.h>
@@ -33,23 +34,24 @@ QT_BEGIN_NAMESPACE
 
 namespace QtPipeWire {
 
-class Q_MULTIMEDIA_EXPORT QCameraContextManager final : private QPipewireRegistryObserver,
+class Q_MULTIMEDIA_EXPORT QCameraContextManager final : public QPipeWireStreamContext,
+                                                        private QPipewireRegistryObserver,
                                                         private QPipewireDefaultDeviceObserver
 {
 public:
     QCameraContextManager();
-    ~QCameraContextManager();
+    ~QCameraContextManager() override;
 
     static QCameraContextManager *instance();
 
     static bool isSupported();
 
-    bool isConnected() const { return bool(m_coreConnection); }
+    bool isConnected() const override { return bool(m_coreConnection); }
 
     static QCameraDeviceMonitor &deviceMonitor();
 
-    QPipeWireInstance &pwInstance() const { return *m_pwInstance; }
-    const PwCoreConnectionHandle &coreConnection() const { return m_coreConnection; }
+    QPipeWireInstance &pwInstance() const override { return *m_pwInstance; }
+    const PwCoreConnectionHandle &coreConnection() const override { return m_coreConnection; }
 
     static bool isInPwThreadLoop();
 

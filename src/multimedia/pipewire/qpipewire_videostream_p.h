@@ -15,8 +15,9 @@
 // We mean it.
 //
 
-#include <QtMultimedia/private/qpipewire_cameracontextmanager_p.h>
 #include <QtMultimedia/private/qpipewire_cameranode_p.h>
+#include <QtMultimedia/private/qpipewire_stream_p.h>
+#include <QtMultimedia/private/qpipewire_streamcontext_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtMultimedia/qvideoframe.h>
 #include <QtMultimedia/qvideoframeformat.h>
@@ -39,12 +40,12 @@
 // DMABUF negotiation needs SPA_FORMAT_VIDEO_modifier/SPA_VIDEO_FLAG_MODIFIER(_FIXATION_REQUIRED)
 // and SPA_PARAM_BUFFERS_dataType, none of which older libspa headers declare.
 #if QT_CONFIG(linux_dmabuf) && PW_CHECK_VERSION(0, 3, 76)
-#  define QT_PIPEWIRE_HAS_DMABUF_CAMERA 1
+#  define QT_PIPEWIRE_HAS_DMABUF 1
 #else
-#  define QT_PIPEWIRE_HAS_DMABUF_CAMERA 0
+#  define QT_PIPEWIRE_HAS_DMABUF 0
 #endif
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 #  include <QtMultimedia/private/qdmabufallocator_p.h>
 #endif
 
@@ -54,7 +55,7 @@ namespace QtPipeWire {
 
 using BufferDataTypes = std::bitset<SPA_DATA_DmaBuf + 1>;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
 class DmaBufBufferRegistry;
 class NodeDmaBufRegistry;
 
@@ -66,14 +67,23 @@ struct NodeDmaBuf
 };
 #endif
 
-class Q_MULTIMEDIA_EXPORT QPipeWireVideoStream : public QObject
+class Q_MULTIMEDIA_EXPORT QPipeWireVideoStream : public QObject, private QPipeWireStream
 {
     Q_OBJECT
 
 public:
-    QPipeWireVideoStream(QCameraContextManager &context, QByteArray targetObject,
-                         QVideoFrameFormat::PixelFormat requestedPixelFormat, QSize requestedSize,
-                         qreal requestedFrameRate, DmaBufStrategy dmaBufStrategy);
+    struct VideoStreamConfig
+    {
+        QByteArray targetObject;
+        QByteArray mediaRole;
+        QByteArray streamName;
+        QVideoFrameFormat::PixelFormat pixelFormat;
+        QSize size;
+        qreal frameRate;
+        DmaBufStrategy dmaBufStrategy;
+    };
+
+    QPipeWireVideoStream(QPipeWireStreamContext &, VideoStreamConfig);
     ~QPipeWireVideoStream() override;
 
     Q_DISABLE_COPY_MOVE(QPipeWireVideoStream)
@@ -87,34 +97,30 @@ Q_SIGNALS:
     void errorOccurred(const QString &errorString);
 
 private:
-    void onStateChanged(pw_stream_state old, pw_stream_state state, const char *error);
-    void onParamChanged(uint32_t id, const spa_pod *param);
-    void onProcess();
+    void onStateChanged(pw_stream_state old, pw_stream_state state, const char *error) override;
+    void onParamChanged(spa_param_type id, const spa_pod *param) override;
+    void onProcess() override;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     // Answers a SPA_VIDEO_FLAG_MODIFIER_FIXATION_REQUIRED request with the one
     // modifier we can read, which makes the server send a fixated format.
     void confirmDmaBufModifier(spa_video_format, spa_rectangle);
 
-    void onAddBuffer(pw_buffer *buffer);
+    void onAddBuffer(pw_buffer *buffer) override;
     void allocateDmaBufBuffers(QSize size, QVideoFrameFormat::PixelFormat pixelFormat);
     bool emitDmaBufFrame(pw_buffer *buffer, const QVideoFrameFormat &frameFormat);
     void addNodeDmaBuf(pw_buffer *buffer);
-    void removeNodeDmaBuf(pw_buffer *buffer);
+    void onRemoveBuffer(pw_buffer *buffer) override;
     bool emitNodeDmaBufFrame(pw_buffer *buffer, const QVideoFrameFormat &frameFormat);
 #endif
 
-    static const pw_stream_events &streamEvents();
-
-    QCameraContextManager &m_context;
     const QByteArray m_targetObject;
+    const QByteArray m_mediaRole;
+    const QByteArray m_streamName;
     const QVideoFrameFormat::PixelFormat m_requestedPixelFormat;
     const QSize m_requestedSize;
     const qreal m_requestedFrameRate;
     const DmaBufStrategy m_dmaBufStrategy;
-
-    PwStreamHandle m_stream;
-    spa_hook m_streamListener{};
 
     mutable QMutex m_formatMutex;
     QVideoFrameFormat m_frameFormat;
@@ -127,7 +133,7 @@ private:
     // The first frame's timestamp in microseconds; frame start times are relative to it.
     std::optional<std::chrono::microseconds> m_firstFrameTime;
 
-#if QT_PIPEWIRE_HAS_DMABUF_CAMERA
+#if QT_PIPEWIRE_HAS_DMABUF
     // Set when the stream allocates its DMA-BUF buffers itself, so they outlive the stream.
     std::optional<QtMultimediaPrivate::QDmaBufAllocator> m_dmaBufAllocator;
     std::shared_ptr<DmaBufBufferRegistry> m_bufferRegistry;
