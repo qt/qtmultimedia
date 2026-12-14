@@ -94,6 +94,46 @@ createAvCaptureDeviceDiscoverySession()
     }
 }
 
+// One AVCaptureDeviceFormat maps to multiple QCameraFormats
+template <typename FormatChecker>
+std::vector<QCameraFormat> toCameraFormats(
+    AVCaptureDeviceFormat *format,
+    const FormatChecker &isCvPixelFormatSupported)
+{
+    Q_ASSERT(format);
+
+    const CvPixelFormat cvPixelFormat =
+        CMVideoFormatDescriptionGetCodecType(format.formatDescription);
+
+    // Don't expose formats if the media backend says we can't start a capture session
+    // with it.
+    if (!isCvPixelFormatSupported(cvPixelFormat))
+        return {};
+
+    QCameraFormatPrivate base;
+    base.pixelFormat = QAVFHelpers::fromCVPixelFormat(cvPixelFormat);
+    base.colorRange = QAVFHelpers::colorRangeForCVPixelFormat(cvPixelFormat);
+
+    // Ignore pixel formats we can't handle
+    if (base.pixelFormat == QVideoFrameFormat::Format_Invalid) {
+        qCDebug(qLcAvfVideoDevices) << "ignore camera CV format" << cvPixelFormat
+            << "as no matching video format found";
+        return {};
+    }
+
+    base.resolution = qt_device_format_resolution(format);
+
+    std::vector<QCameraFormat> formats;
+    for (const AVFrameRateRange *frameRateRange in format.videoSupportedFrameRateRanges) {
+        base.minFrameRate = frameRateRange.minFrameRate;
+        base.maxFrameRate = frameRateRange.maxFrameRate;
+
+        formats.push_back(
+            QCameraFormatPrivate::create(std::make_unique<QCameraFormatPrivate>(base)));
+    }
+    return formats;
+}
+
 // Given a list of AVCaptureDevices, returns a list of all the QCameraDevices
 // we want to expose to the user.
 // Thread-safe
@@ -126,40 +166,14 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
             if (![format.mediaType isEqualToString:AVMediaTypeVideo])
                 continue;
 
-            const CMVideoDimensions dimensions =
-                CMVideoFormatDescriptionGetDimensions(format.formatDescription);
-            QSize resolution(dimensions.width, dimensions.height);
-            photoResolutions.insert(resolution);
+            photoResolutions.insert(qt_device_format_resolution(format));
 
-            float maxFrameRate = 0;
-            float minFrameRate = 1.e6;
-
-            const CvPixelFormat cvPixelFormat =
-                CMVideoFormatDescriptionGetCodecType(format.formatDescription);
-
-            // Don't expose formats if the media backend says we can't start a capture session
-            // with it.
-            if (!isCvPixelFormatSupported(cvPixelFormat))
+            const std::vector<QCameraFormat> formats =
+                toCameraFormats(format, isCvPixelFormatSupported);
+            if (formats.empty())
                 continue;
-
-            const QVideoFrameFormat::PixelFormat pixelFormat =
-                QAVFHelpers::fromCVPixelFormat(cvPixelFormat);
-            const QVideoFrameFormat::ColorRange colorRange =
-                QAVFHelpers::colorRangeForCVPixelFormat(cvPixelFormat);
-
-            // Ignore pixel formats we can't handle
-            if (pixelFormat == QVideoFrameFormat::Format_Invalid) {
-                qCDebug(qLcAvfVideoDevices) << "ignore camera CV format" << cvPixelFormat
-                    << "as no matching video format found";
-                continue;
-            }
-
-            for (const AVFrameRateRange *frameRateRange in format.videoSupportedFrameRateRanges) {
-                if (frameRateRange.minFrameRate < minFrameRate)
-                    minFrameRate = frameRateRange.minFrameRate;
-                if (frameRateRange.maxFrameRate > maxFrameRate)
-                    maxFrameRate = frameRateRange.maxFrameRate;
-            }
+            for (const QCameraFormat &cameraFormat : formats)
+                videoFormats.append(cameraFormat);
 
 #ifdef Q_OS_IOS
             // From Apple's docs (iOS):
@@ -171,10 +185,6 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
             if (!hrRes.isNull() && hrRes.isValid())
                 photoResolutions.insert(hrRes);
 #endif
-
-            auto *f = new QCameraFormatPrivate{ QSharedData(), pixelFormat,  resolution,
-                                                minFrameRate,  maxFrameRate, colorRange };
-            videoFormats << f->create();
         }
         if (videoFormats.isEmpty()) {
             // skip broken cameras without valid formats
