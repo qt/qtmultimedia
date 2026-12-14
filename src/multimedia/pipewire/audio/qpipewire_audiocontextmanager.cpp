@@ -85,11 +85,6 @@ bool QAudioContextManager::isInPwThreadLoop()
     return instance()->m_pwInstance->isInPwThreadLoop();
 }
 
-pw_loop *QAudioContextManager::getEventLoop()
-{
-    return instance()->m_pwInstance->eventLoop();
-}
-
 PwNodeHandle QAudioContextManager::bindNode(ObjectId id)
 {
     return m_registry->bindNode(id);

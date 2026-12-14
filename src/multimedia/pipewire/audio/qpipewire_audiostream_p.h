@@ -29,15 +29,18 @@ namespace QtPipeWire {
 
 using QtMultimediaPrivate::NativePeriodFrames;
 
+class QAudioContextManager;
+
 struct QPipewireAudioStream : std::enable_shared_from_this<QPipewireAudioStream>
 {
 protected:
-    explicit QPipewireAudioStream(const QAudioFormat &);
+    QPipewireAudioStream(QAudioContextManager &, const QAudioFormat &);
     ~QPipewireAudioStream();
 
     Q_DISABLE_COPY_MOVE(QPipewireAudioStream)
 
     const QAudioFormat m_format;
+    QAudioContextManager &m_context;
 
     enum class StreamType : uint8_t
     {
@@ -68,6 +71,7 @@ protected:
 
     // stream members
     pw_stream_events stream_events{};
+    spa_hook m_streamListener{};
     PwStreamHandle m_stream;
 
     // device observer

@@ -28,30 +28,23 @@ using namespace Qt::Literals;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-QPipewireAudioSinkStream::QPipewireAudioSinkStream(QAudioDevice device,
-                                                   const QAudioFormat &format,
-                                                   std::optional<qsizetype> ringbufferSize,
-                                                   QPipewireAudioSink *parent,
-                                                   float volume,
-                                                   std::optional<NativePeriodFrames> nativePeriodFrames,
-                                                   AudioEndpointRole role
-                                                   ):
-    QPipewireAudioStream {
-        format,
-    },
-    QPlatformAudioSinkStream {
-        std::move(device),
-        format,
-        ringbufferSize,
-        nativePeriodFrames,
-        volume,
-    },
-    m_role {
-        role,
-    },
-    m_parent{
-        parent,
-    }
+QPipewireAudioSinkStream::QPipewireAudioSinkStream(
+        QAudioDevice device, const QAudioFormat &format, std::optional<qsizetype> ringbufferSize,
+        QPipewireAudioSink *parent, float volume,
+        std::optional<NativePeriodFrames> nativePeriodFrames, AudioEndpointRole role)
+    : QPipewireAudioStream{
+          *QAudioContextManager::instance(),
+          format,
+      },
+      QPlatformAudioSinkStream{
+          std::move(device), format, ringbufferSize, nativePeriodFrames, volume,
+      },
+      m_role{
+          role,
+      },
+      m_parent{
+          parent,
+      }
 {
     m_xrunNotification = m_xrunOccurred.callOnActivated(&m_xrunOccurred, [this, parent] {
         if (isStopRequested())

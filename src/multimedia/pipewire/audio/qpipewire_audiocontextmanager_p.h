@@ -45,17 +45,17 @@ public:
     static QAudioContextManager *instance();
     bool isConnected() const;
 
+    QPipeWireInstance &pwInstance() const { return *m_pwInstance; }
+
     template <typename Closure>
-    static auto withEventLoopLock(Closure &&c)
+    auto runWithEventLoopLock(Closure &&c) const
     {
-        QAudioContextManager *self = instance();
-        return self->m_pwInstance->runWithEventLoopLock(std::forward<Closure>(c));
+        return pwInstance().runWithEventLoopLock(std::forward<Closure>(c));
     }
 
     static QAudioDeviceMonitor &deviceMonitor();
 
     static bool isInPwThreadLoop();
-    static pw_loop *getEventLoop();
 
     PwNodeHandle bindNode(ObjectId);
 
