@@ -172,11 +172,6 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
                 photoResolutions.insert(hrRes);
 #endif
 
-            qCDebug(qLcAvfVideoDevices) << "Add camera format. pixelFormat:" << pixelFormat
-                << "colorRange:" << colorRange << "cvPixelFormat" << cvPixelFormat
-                << "resolution:" << resolution << "frameRate: [" << minFrameRate
-                << maxFrameRate << "]";
-
             auto *f = new QCameraFormatPrivate{ QSharedData(), pixelFormat,  resolution,
                                                 minFrameRate,  maxFrameRate, colorRange };
             videoFormats << f->create();
