@@ -58,6 +58,22 @@ std::optional<AVHWDeviceType> getHwDeviceType(const Codec &codec)
         return std::nullopt;
 }
 
+bool canUploadSwFormatToHw(AVBufferRef *framesContext, AVPixelFormat swFormat)
+{
+    AVPixelFormat *formats = nullptr;
+    const int err = av_hwframe_transfer_get_formats(framesContext, AV_HWFRAME_TRANSFER_DIRECTION_TO,
+                                                    &formats, 0);
+    if (err < 0) {
+        // ENOSYS: the device type doesn't implement the query (e.g. MediaCodec)
+        if (err != AVERROR(ENOSYS))
+            qCDebug(qLcVideoFrameEncoder) << "Cannot query upload formats:" << AVError(err);
+        return true; // can't tell; don't reject
+    }
+
+    const auto freeFormats = QScopeGuard([&] { av_freep(&formats); });
+    return ranges::contains(makeSpan(formats), swFormat);
+}
+
 bool muxerNeedsGlobalHeader(const AVFormatContext *formatContext)
 {
     return (formatContext->oformat->flags & AVFMT_GLOBALHEADER) != 0;
@@ -281,6 +297,14 @@ bool VideoFrameEncoder::tryInitTargetSwFormat(AVPixelFormat targetSwFormat)
     if (m_accel && !m_accel->hwFramesContextAsBuffer()) {
         qCDebug(qLcVideoFrameEncoder)
                 << "Failed to create frames context for targetSwFormat" << targetSwFormat;
+        return false;
+    }
+
+    // A hw frames context may accept a sw format that it cannot upload to.
+    if (m_accel && isHwPixelFormat(m_targetFormat)
+        && !canUploadSwFormatToHw(m_accel->hwFramesContextAsBuffer(), targetSwFormat)) {
+        qCDebug(qLcVideoFrameEncoder)
+                << "Frames context cannot upload targetSwFormat" << targetSwFormat;
         return false;
     }
 
