@@ -23,9 +23,13 @@
 
 #include <QtMultimedia/qcameradevice.h>
 #include <QtMultimedia/qtmultimediaexports.h>
+#include <QtMultimedia/private/qcameradevice_p.h>
 
 #import <AVFoundation/AVCaptureDevice.h>
 #import <AVFoundation/AVCaptureSession.h>
+#include <CoreVideo/CVImageBuffer.h>
+
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 
@@ -175,6 +179,133 @@ Q_MULTIMEDIA_EXPORT QList<AudioValueRange> qt_supported_sample_rates_for_format(
 Q_MULTIMEDIA_EXPORT QList<AudioValueRange> qt_supported_bit_rates_for_format(int codecId);
 Q_MULTIMEDIA_EXPORT std::optional<QList<UInt32>> qt_supported_channel_counts_for_format(int codecId);
 Q_MULTIMEDIA_EXPORT QList<UInt32> qt_supported_channel_layout_tags_for_format(int codecId, int noChannels);
+
+namespace QAVFCameraUtils {
+
+inline QCameraFormatPrivate::ColorPrimaries toColorPrimaries(CFTypeRef value)
+{
+    using ColorPrimaries = QCameraFormatPrivate::ColorPrimaries;
+    if (!value)
+        return ColorPrimaries::Unknown;
+    if (CFEqual(value, kCMFormatDescriptionColorPrimaries_ITU_R_709_2))
+        return ColorPrimaries::Bt709;
+    if (CFEqual(value, kCMFormatDescriptionColorPrimaries_EBU_3213)
+        || CFEqual(value, kCMFormatDescriptionColorPrimaries_SMPTE_C)) {
+        return ColorPrimaries::Bt601;
+    }
+    if (CFEqual(value, kCMFormatDescriptionColorPrimaries_ITU_R_2020))
+        return ColorPrimaries::Bt2020;
+    if (CFEqual(value, kCMFormatDescriptionColorPrimaries_P3_D65))
+        return ColorPrimaries::DisplayP3;
+    return ColorPrimaries::Other;
+}
+
+inline QCameraFormatPrivate::TransferFunction toTransferFunction(CFTypeRef value)
+{
+    using TransferFunction = QCameraFormatPrivate::TransferFunction;
+    if (!value)
+        return TransferFunction::Unknown;
+    // ITU_R_2020 is equal to ITU_R_709_2. CVImageBuffer.h says:
+    // "kCVImageBufferTransferFunction_ITU_R_709_2 is equivalent, and preferred"
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_ITU_R_709_2)
+        || CFEqual(value, kCMFormatDescriptionTransferFunction_ITU_R_2020)) {
+        return TransferFunction::Bt709;
+    }
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_sRGB))
+        return TransferFunction::Srgb;
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_SMPTE_240M_1995))
+        return TransferFunction::Smpte240m;
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG))
+        return TransferFunction::Hlg;
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ))
+        return TransferFunction::Pq;
+    if (CFEqual(value, kCMFormatDescriptionTransferFunction_Linear))
+        return TransferFunction::Linear;
+    return TransferFunction::Other;
+}
+
+inline QCameraFormatPrivate::YuvMatrix toYuvMatrix(CFTypeRef value)
+{
+    using YuvMatrix = QCameraFormatPrivate::YuvMatrix;
+    if (!value)
+        return YuvMatrix::Unknown;
+    if (CFEqual(value, kCMFormatDescriptionYCbCrMatrix_ITU_R_601_4))
+        return YuvMatrix::Bt601;
+    if (CFEqual(value, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2))
+        return YuvMatrix::Bt709;
+    if (CFEqual(value, kCMFormatDescriptionYCbCrMatrix_ITU_R_2020))
+        return YuvMatrix::Bt2020;
+    return YuvMatrix::Other;
+}
+
+inline void setColorDescription(QCameraFormatPrivate &format, CMFormatDescriptionRef description)
+{
+    format.colorPrimaries = toColorPrimaries(
+        CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_ColorPrimaries));
+    format.transferFunction = toTransferFunction(CMFormatDescriptionGetExtension(
+        description, kCMFormatDescriptionExtension_TransferFunction));
+    format.yuvMatrix = toYuvMatrix(
+        CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_YCbCrMatrix));
+}
+
+inline void setColorDescription(QCameraFormatPrivate &format, AVCaptureColorSpace colorSpace)
+{
+    using ColorPrimaries = QCameraFormatPrivate::ColorPrimaries;
+    using TransferFunction = QCameraFormatPrivate::TransferFunction;
+    using YuvMatrix = QCameraFormatPrivate::YuvMatrix;
+
+    ColorPrimaries primaries = ColorPrimaries::Other;
+    TransferFunction transferFunction = TransferFunction::Other;
+    std::optional<YuvMatrix> yuvMatrix;
+    switch (colorSpace) {
+    case AVCaptureColorSpace_sRGB:
+        primaries = ColorPrimaries::Bt709;
+        transferFunction = TransferFunction::Srgb;
+        break;
+    case AVCaptureColorSpace_P3_D65:
+        primaries = ColorPrimaries::DisplayP3;
+        transferFunction = TransferFunction::Srgb;
+        break;
+#ifdef Q_OS_IOS
+    case AVCaptureColorSpace_HLG_BT2020:
+        primaries = ColorPrimaries::Bt2020;
+        transferFunction = TransferFunction::Hlg;
+        yuvMatrix = YuvMatrix::Bt2020;
+        break;
+    case AVCaptureColorSpace_AppleLog:
+        primaries = ColorPrimaries::Bt2020;
+        transferFunction = TransferFunction::AppleLog;
+        yuvMatrix = YuvMatrix::Bt2020;
+        break;
+#endif
+    default:
+        break;
+    }
+
+    // The format description is more precise about the default color space, e.g. sRGB
+    // capture delivers the BT.709 transfer function.
+    bool describesThisColorSpace = format.colorPrimaries == primaries
+        && format.transferFunction != TransferFunction::Unknown;
+    if (!describesThisColorSpace) {
+        format.colorPrimaries = primaries;
+        format.transferFunction = transferFunction;
+    }
+    if (yuvMatrix)
+        format.yuvMatrix = *yuvMatrix;
+}
+
+inline bool isVideoBinned([[maybe_unused]] AVCaptureDeviceFormat *format)
+{
+    Q_ASSERT(format);
+
+#ifdef Q_OS_IOS
+    return format.isVideoBinned;
+#else
+    return false;
+#endif
+}
+
+} // namespace QAVFCameraUtils
 
 QT_END_NAMESPACE
 
