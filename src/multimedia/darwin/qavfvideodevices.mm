@@ -5,6 +5,7 @@
 #include <QtMultimedia/private/qcameradevice_p.h>
 #include <QtMultimedia/private/qavfhelpers_p.h>
 #include <QtMultimedia/private/qavfcamerautility_p.h>
+#include <QtMultimedia/private/qmultimedia_ranges_p.h>
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qloggingcategory.h>
@@ -16,6 +17,8 @@
 #include <vector>
 
 QT_BEGIN_NAMESPACE
+
+namespace ranges = QtMultimediaPrivate::ranges;
 
 Q_STATIC_LOGGING_CATEGORY(qLcAvfVideoDevices, "qt.multimedia.avfvideodevices");
 
@@ -95,10 +98,11 @@ createAvCaptureDeviceDiscoverySession()
 }
 
 // One AVCaptureDeviceFormat maps to multiple QCameraFormats
-template <typename FormatChecker>
+template <typename FormatChecker, typename SkipFormat>
 std::vector<QCameraFormat> toCameraFormats(
     AVCaptureDeviceFormat *format,
-    const FormatChecker &isCvPixelFormatSupported)
+    const FormatChecker &isCvPixelFormatSupported,
+    const SkipFormat &skipFormat)
 {
     Q_ASSERT(format);
 
@@ -122,14 +126,32 @@ std::vector<QCameraFormat> toCameraFormats(
     }
 
     base.resolution = qt_device_format_resolution(format);
+    QAVFCameraUtils::setColorDescription(base, format.formatDescription);
+
+    NSArray<NSNumber *> *colorSpaces = format.supportedColorSpaces;
 
     std::vector<QCameraFormat> formats;
     for (const AVFrameRateRange *frameRateRange in format.videoSupportedFrameRateRanges) {
         base.minFrameRate = frameRateRange.minFrameRate;
         base.maxFrameRate = frameRateRange.maxFrameRate;
 
-        formats.push_back(
-            QCameraFormatPrivate::create(std::make_unique<QCameraFormatPrivate>(base)));
+        if (colorSpaces.count == 0) {
+            QCameraFormat cameraFormat =
+                QCameraFormatPrivate::create(std::make_unique<QCameraFormatPrivate>(base));
+            if (!skipFormat(cameraFormat))
+                formats.push_back(cameraFormat);
+            continue;
+        }
+
+        for (NSNumber *colorSpace in colorSpaces) {
+            auto formatPrivate = std::make_unique<QCameraFormatPrivate>(base);
+            QAVFCameraUtils::setColorDescription(
+                *formatPrivate,
+                static_cast<AVCaptureColorSpace>(colorSpace.integerValue));
+            QCameraFormat cameraFormat = QCameraFormatPrivate::create(std::move(formatPrivate));
+            if (!skipFormat(cameraFormat))
+                formats.push_back(cameraFormat);
+        }
     }
     return formats;
 }
@@ -162,14 +184,45 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
         QSet<QSize> photoResolutions;
         QList<QCameraFormat> videoFormats;
 
+        // Binned formats often duplicate non-binned ones at lower quality, and
+        // QCameraFormatPrivate does not tell them apart. Keep a binned format only for what
+        // no non-binned format offers, such as high frame rates.
+        QList<QCameraFormat> nonBinnedFormats;
+        for (AVCaptureDeviceFormat *format in device.formats) {
+            if ([format.mediaType isEqualToString:AVMediaTypeVideo]
+                && !QAVFCameraUtils::isVideoBinned(format)) {
+                const std::vector<QCameraFormat> formats = toCameraFormats(
+                    format,
+                    isCvPixelFormatSupported,
+                    [](const QCameraFormat &) {
+                        return false;
+                    });
+                for (const QCameraFormat &cameraFormat : formats)
+                    nonBinnedFormats.append(cameraFormat);
+            }
+        }
+
+        auto isOfferedByNonBinnedFormat = [&nonBinnedFormats](const QCameraFormat &format) {
+            return ranges::any_of(nonBinnedFormats, [&format](const QCameraFormat &other) {
+                return QCameraFormatPrivate::isIdentical(
+                    *QCameraFormatPrivate::handle(format),
+                    *QCameraFormatPrivate::handle(other));
+            });
+        };
+
         for (AVCaptureDeviceFormat *format in device.formats) {
             if (![format.mediaType isEqualToString:AVMediaTypeVideo])
                 continue;
 
+            const bool binned = QAVFCameraUtils::isVideoBinned(format);
             photoResolutions.insert(qt_device_format_resolution(format));
 
-            const std::vector<QCameraFormat> formats =
-                toCameraFormats(format, isCvPixelFormatSupported);
+            const std::vector<QCameraFormat> formats = toCameraFormats(
+                format,
+                isCvPixelFormatSupported,
+                [&](const QCameraFormat &candidate) {
+                    return binned && isOfferedByNonBinnedFormat(candidate);
+                });
             if (formats.empty())
                 continue;
             for (const QCameraFormat &cameraFormat : formats)
