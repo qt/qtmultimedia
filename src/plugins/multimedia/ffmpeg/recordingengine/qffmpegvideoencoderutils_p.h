@@ -36,7 +36,12 @@ std::vector<AVPixelFormat> probePixelFormats(const Codec &, QSize resolution,
 std::optional<AVPixelFormat> findTargetSWFormat(AVPixelFormat sourceSWFormat, const Codec &codec,
                                                 const HWAccel &accel, QSize resolution);
 
-AVScore scoreTargetSwFormat(AVPixelFormat source, AVPixelFormat target);
+enum class EncoderTarget : uint8_t {
+    Software,
+    Hardware,
+};
+
+AVScore scoreTargetSwFormat(AVPixelFormat source, AVPixelFormat target, EncoderTarget);
 
 struct ScoredPixelFormat
 {

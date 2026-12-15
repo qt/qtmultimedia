@@ -7,7 +7,6 @@
 #include <QtTest/qtest.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
-#include <QtCore/qoperatingsystemversion.h>
 
 extern "C" {
 #include <libavutil/pixdesc.h>
@@ -71,6 +70,9 @@ private slots:
     void scoreTargetSwFormat_matchesExpectedScore_whenSourceIsBgr0_data();
 
     void scoreTargetSwFormat_prefersNonAlphaFormat_whenSourceIsOpaque();
+
+    void scoreTargetSwFormat_prefersEncoderSpecific420Format();
+    void scoreTargetSwFormat_prefersEncoderSpecific420Format_data();
 
     void encoderPixelFormats_returnsDeclaredFormats_whenCodecDeclaresThem();
     void encoderPixelFormats_returnsDeclaredFormats_whenCodecDeclaresThem_data();
@@ -230,11 +232,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QTest::newRow("yuva444p") << AV_PIX_FMT_YUVA444P << 99_avscore;
     QTest::newRow("yuv444p") << AV_PIX_FMT_YUV444P << -109_avscore;
     QTest::newRow("yuva420p") << AV_PIX_FMT_YUVA420P << -110_avscore;
-    if constexpr (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Android)
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -117_avscore;
-    else
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -118_avscore;
-    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << -118_avscore;
+    QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -118_avscore;
+    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << -117_avscore;
     QTest::newRow("yuv444p16le") << AV_PIX_FMT_YUV444P16LE << -201_avscore;
 #if LIBAVUTIL_VERSION_MAJOR >= 60 // requires FFmpeg 8
     QTest::newRow("yuv444p10msble") << AV_PIX_FMT_YUV444P10MSBLE << -203_avscore;
@@ -256,7 +255,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QFETCH(AVScore, expectedScore);
 
     // Act
-    const AVScore actualScore = scoreTargetSwFormat(AV_PIX_FMT_BGRA, targetFormat);
+    const AVScore actualScore =
+            scoreTargetSwFormat(AV_PIX_FMT_BGRA, targetFormat, EncoderTarget::Software);
 
     // Assert
     QCOMPARE(actualScore, expectedScore);
@@ -269,11 +269,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QTest::addColumn<AVPixelFormat>("targetFormat");
     QTest::addColumn<AVScore>("expectedScore");
 
-    if constexpr (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Android)
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << 113_avscore;
-    else
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << 112_avscore;
-    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << 102_avscore;
+    QTest::newRow("nv12") << AV_PIX_FMT_NV12 << 112_avscore;
+    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << 103_avscore;
     QTest::newRow("yuva420p") << AV_PIX_FMT_YUVA420P << 52_avscore;
 #if LIBAVUTIL_VERSION_MAJOR >= 60 // requires FFmpeg 8
     QTest::newRow("ayuv") << AV_PIX_FMT_AYUV << -51_avscore;
@@ -291,7 +288,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QFETCH(AVScore, expectedScore);
 
     // Act
-    const AVScore actualScore = scoreTargetSwFormat(AV_PIX_FMT_NV12, targetFormat);
+    const AVScore actualScore =
+            scoreTargetSwFormat(AV_PIX_FMT_NV12, targetFormat, EncoderTarget::Software);
 
     // Assert
     QCOMPARE(actualScore, expectedScore);
@@ -307,11 +305,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QTest::newRow("yuv444p") << AV_PIX_FMT_YUV444P << 99_avscore;
     QTest::newRow("yuva444p") << AV_PIX_FMT_YUVA444P << 49_avscore;
     QTest::newRow("yuv422p") << AV_PIX_FMT_YUV422P << -108_avscore;
-    if constexpr (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Android)
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -109_avscore;
-    else
-        QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -110_avscore;
-    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << -110_avscore;
+    QTest::newRow("nv12") << AV_PIX_FMT_NV12 << -110_avscore;
+    QTest::newRow("yuv420p") << AV_PIX_FMT_YUV420P << -109_avscore;
     QTest::newRow("yuva422p") << AV_PIX_FMT_YUVA422P << -158_avscore;
     QTest::newRow("yuva420p") << AV_PIX_FMT_YUVA420P << -160_avscore;
     QTest::newRow("yuv444p16le") << AV_PIX_FMT_YUV444P16LE << -201_avscore;
@@ -335,7 +330,8 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
     QFETCH(AVScore, expectedScore);
 
     // Act
-    const AVScore actualScore = scoreTargetSwFormat(AV_PIX_FMT_BGR0, targetFormat);
+    const AVScore actualScore =
+            scoreTargetSwFormat(AV_PIX_FMT_BGR0, targetFormat, EncoderTarget::Software);
 
     // Assert
     QCOMPARE(actualScore, expectedScore);
@@ -343,9 +339,40 @@ void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_matchesExpectedScore_when
 
 void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_prefersNonAlphaFormat_whenSourceIsOpaque()
 {
-    const AVScore yuv444p = scoreTargetSwFormat(AV_PIX_FMT_BGR0, AV_PIX_FMT_YUV444P);
-    const AVScore yuva422p = scoreTargetSwFormat(AV_PIX_FMT_BGR0, AV_PIX_FMT_YUVA422P);
-    QVERIFY(yuv444p > yuva422p);
+    const AVScore yuv444p =
+            scoreTargetSwFormat(AV_PIX_FMT_BGR0, AV_PIX_FMT_YUV444P, EncoderTarget::Software);
+    const AVScore yuva422p =
+            scoreTargetSwFormat(AV_PIX_FMT_BGR0, AV_PIX_FMT_YUVA422P, EncoderTarget::Software);
+    QCOMPARE_GT(yuv444p, yuva422p);
+}
+
+void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_prefersEncoderSpecific420Format_data()
+{
+    QTest::addColumn<AVPixelFormat>("sourceFormat");
+    QTest::addColumn<AVPixelFormat>("hardwarePreference");
+    QTest::addColumn<AVPixelFormat>("softwarePreference");
+
+    QTest::newRow("bgra source") << AV_PIX_FMT_BGRA << AV_PIX_FMT_NV12 << AV_PIX_FMT_YUV420P;
+    QTest::newRow("bgr0 source") << AV_PIX_FMT_BGR0 << AV_PIX_FMT_NV12 << AV_PIX_FMT_YUV420P;
+    // an exact format match outweighs the software encoder's yuv420p preference
+    QTest::newRow("nv12 source") << AV_PIX_FMT_NV12 << AV_PIX_FMT_NV12 << AV_PIX_FMT_NV12;
+}
+
+void tst_QFFmpegVideoEncoderUtils::scoreTargetSwFormat_prefersEncoderSpecific420Format()
+{
+    QFETCH(AVPixelFormat, sourceFormat);
+    QFETCH(AVPixelFormat, hardwarePreference);
+    QFETCH(AVPixelFormat, softwarePreference);
+
+    auto verifyPreference = [&](AVPixelFormat preferred, EncoderTarget target) {
+        const AVPixelFormat alternative =
+                preferred == AV_PIX_FMT_NV12 ? AV_PIX_FMT_YUV420P : AV_PIX_FMT_NV12;
+        QCOMPARE_GT(scoreTargetSwFormat(sourceFormat, preferred, target),
+                    scoreTargetSwFormat(sourceFormat, alternative, target));
+    };
+
+    verifyPreference(hardwarePreference, EncoderTarget::Hardware);
+    verifyPreference(softwarePreference, EncoderTarget::Software);
 }
 
 void tst_QFFmpegVideoEncoderUtils::encoderPixelFormats_returnsDeclaredFormats_whenCodecDeclaresThem_data()
