@@ -22,7 +22,7 @@ namespace QtMultimediaPrivate {
 namespace {
 
 #if defined(EGL_KHR_image)
-Q_STATIC_LOGGING_CATEGORY(qLcEglImage, "qt.multimedia.egl");
+Q_STATIC_LOGGING_CATEGORY(qLcEgl, "qt.multimedia.egl");
 
 // eglCreateImageKHR takes an EGLint attribute list, while our callers build an EGLAttrib
 // (intptr_t) list, as required by core eglCreateImage. On 64-bit platforms we need to perform
@@ -36,7 +36,7 @@ Q_STATIC_LOGGING_CATEGORY(qLcEglImage, "qt.multimedia.egl");
     Q_ASSERT(sizeof(EGLAttrib) > sizeof(EGLint));
     static std::once_flag warnOnce;
     std::call_once(warnOnce, [] {
-        qCDebug(qLcEglImage) << "EGL_KHR_image_base fallback: narrowing 64-bit EGLAttrib "
+        qCDebug(qLcEgl) << "EGL_KHR_image_base fallback: narrowing 64-bit EGLAttrib "
                                 "attribute values to 32-bit EGLint";
     });
 
@@ -44,7 +44,7 @@ Q_STATIC_LOGGING_CATEGORY(qLcEglImage, "qt.multimedia.egl");
         const EGLAttrib value = attribs[i];
         if (value < std::numeric_limits<EGLint>::min()
             || value > std::numeric_limits<EGLint>::max()) {
-            qCWarning(qLcEglImage)
+            qCWarning(qLcEgl)
                     << "EGL attribute value" << value
                     << "does not fit into EGLint; cannot use the EGL_KHR_image_base fallback";
             return std::nullopt;
