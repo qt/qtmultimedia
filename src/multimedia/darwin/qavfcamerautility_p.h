@@ -305,6 +305,19 @@ inline bool isVideoBinned([[maybe_unused]] AVCaptureDeviceFormat *format)
 #endif
 }
 
+// The system appends this extension to formats where the system decodes a compressed camera stream,
+// such as MJPEG. AVFoundation tends to also expose formats that are not from compressed, but
+// otherwise have identical properties. Such "duplicate" formats are indistinguishable once we use
+// them in a stream.
+inline bool isDecodedFromCameraStream(AVCaptureDeviceFormat *format)
+{
+    Q_ASSERT(format);
+
+    return CMFormatDescriptionGetExtension(
+        format.formatDescription,
+        CFSTR("com.apple.cmio.format_extension.decompressed_from_format_type")) != nullptr;
+}
+
 } // namespace QAVFCameraUtils
 
 QT_END_NAMESPACE
