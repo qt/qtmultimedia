@@ -109,7 +109,11 @@ public:
 
     HRESULT createVideoSamples(IMFMediaType *format, QList<ComPtr<IMFSample>> &videoSampleQueue,
                                QSize frameSize);
-    QVideoFrameFormat videoSurfaceFormat() const { return m_surfaceFormat; }
+    QVideoFrameFormat videoSurfaceFormat() const
+    {
+        QMutexLocker locker(&m_surfaceFormatMutex);
+        return m_surfaceFormat;
+    }
     QVideoFrame makeVideoFrame(const ComPtr<IMFSample> &sample, QtVideo::Rotation rotation);
 
     void releaseResources();
@@ -130,6 +134,8 @@ private:
     ComPtr<IDirect3DDevice9Ex> m_device;
     ComPtr<IDirect3DDeviceManager9> m_devices;
 
+    // Written on EVR threads, read on the presenter's thread
+    mutable QMutex m_surfaceFormatMutex;
     QVideoFrameFormat m_surfaceFormat;
 
     QPointer<QVideoSink> m_sink;

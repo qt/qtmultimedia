@@ -529,6 +529,7 @@ bool D3DPresentEngine::isValid() const
 
 void D3DPresentEngine::releaseResources()
 {
+    QMutexLocker locker(&m_surfaceFormatMutex);
     m_surfaceFormat = QVideoFrameFormat();
 }
 
@@ -722,13 +723,16 @@ HRESULT D3DPresentEngine::createVideoSamples(IMFMediaType *format,
     }();
 
     if (SUCCEEDED(hr)) {
-        m_surfaceFormat = QVideoFrameFormat(QSize(width, height), qt_evr_pixelFormatFromD3DFormat(d3dFormat));
+        QVideoFrameFormat surfaceFormat(QSize(width, height), qt_evr_pixelFormatFromD3DFormat(d3dFormat));
         if (colorRange)
-            m_surfaceFormat.setColorRange(*colorRange);
+            surfaceFormat.setColorRange(*colorRange);
         if (colorTransfer)
-            m_surfaceFormat.setColorTransfer(*colorTransfer);
+            surfaceFormat.setColorTransfer(*colorTransfer);
         if (colorSpace)
-            m_surfaceFormat.setColorSpace(*colorSpace);
+            surfaceFormat.setColorSpace(*colorSpace);
+
+        QMutexLocker locker(&m_surfaceFormatMutex);
+        m_surfaceFormat = surfaceFormat;
     } else {
         releaseResources();
     }
@@ -763,7 +767,7 @@ QVideoFrame D3DPresentEngine::makeVideoFrame(const ComPtr<IMFSample> &sample,
     if (!vb)
         vb = std::make_unique<IMFSampleVideoBuffer>(m_device, sample);
 
-    auto format = m_surfaceFormat;
+    auto format = videoSurfaceFormat();
     format.setRotation(rotation);
     QVideoFrame frame = QVideoFramePrivate::createFrame(std::move(vb), format);
 
