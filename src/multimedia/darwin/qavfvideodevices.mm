@@ -156,6 +156,21 @@ std::vector<QCameraFormat> toCameraFormats(
     return formats;
 }
 
+bool isOfferedBy(const QList<QCameraFormat> &formats, const QCameraFormat &format)
+{
+    return ranges::any_of(formats, [&format](const QCameraFormat &other) {
+        return QCameraFormatPrivate::isIdentical(
+            *QCameraFormatPrivate::handle(format),
+            *QCameraFormatPrivate::handle(other));
+    });
+}
+
+void appendTo(QList<QCameraFormat> &list, const std::vector<QCameraFormat> &formats)
+{
+    for (const QCameraFormat &format : formats)
+        list.append(format);
+}
+
 // Given a list of AVCaptureDevices, returns a list of all the QCameraDevices
 // we want to expose to the user.
 // Thread-safe
@@ -184,6 +199,32 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
         QSet<QSize> photoResolutions;
         QList<QCameraFormat> videoFormats;
 
+        // The system also offers formats it decodes from a compressed stream of the camera, such
+        // as MJPEG. They look the same as formats the camera delivers as they are, and their
+        // frames carry no color attachments. Keep one only for what no other format offers.
+        QList<QCameraFormat> nativeFormats;
+        for (AVCaptureDeviceFormat *format in device.formats) {
+            if ([format.mediaType isEqualToString:AVMediaTypeVideo]
+                && !QAVFCameraUtils::isDecodedFromCameraStream(format)) {
+                appendTo(
+                    nativeFormats,
+                    toCameraFormats(
+                        format,
+                        isCvPixelFormatSupported,
+                        [](const QCameraFormat &) {
+                            return false;
+                        }));
+            }
+        }
+
+        auto isDuplicateOfNativeFormat =
+            [&nativeFormats](AVCaptureDeviceFormat *format, const QCameraFormat &candidate) {
+                Q_ASSERT(format);
+
+                return QAVFCameraUtils::isDecodedFromCameraStream(format)
+                    && isOfferedBy(nativeFormats, candidate);
+            };
+
         // Binned formats often duplicate non-binned ones at lower quality, and
         // QCameraFormatPrivate does not tell them apart. Keep a binned format only for what
         // no non-binned format offers, such as high frame rates.
@@ -191,24 +232,16 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
         for (AVCaptureDeviceFormat *format in device.formats) {
             if ([format.mediaType isEqualToString:AVMediaTypeVideo]
                 && !QAVFCameraUtils::isVideoBinned(format)) {
-                const std::vector<QCameraFormat> formats = toCameraFormats(
-                    format,
-                    isCvPixelFormatSupported,
-                    [](const QCameraFormat &) {
-                        return false;
-                    });
-                for (const QCameraFormat &cameraFormat : formats)
-                    nonBinnedFormats.append(cameraFormat);
+                appendTo(
+                    nonBinnedFormats,
+                    toCameraFormats(
+                        format,
+                        isCvPixelFormatSupported,
+                        [&](const QCameraFormat &candidate) {
+                            return isDuplicateOfNativeFormat(format, candidate);
+                        }));
             }
         }
-
-        auto isOfferedByNonBinnedFormat = [&nonBinnedFormats](const QCameraFormat &format) {
-            return ranges::any_of(nonBinnedFormats, [&format](const QCameraFormat &other) {
-                return QCameraFormatPrivate::isIdentical(
-                    *QCameraFormatPrivate::handle(format),
-                    *QCameraFormatPrivate::handle(other));
-            });
-        };
 
         for (AVCaptureDeviceFormat *format in device.formats) {
             if (![format.mediaType isEqualToString:AVMediaTypeVideo])
@@ -221,12 +254,12 @@ qGenerateQCameraDevices(NSArray<AVCaptureDevice *> *videoDevices,
                 format,
                 isCvPixelFormatSupported,
                 [&](const QCameraFormat &candidate) {
-                    return binned && isOfferedByNonBinnedFormat(candidate);
+                    return isDuplicateOfNativeFormat(format, candidate)
+                        || (binned && isOfferedBy(nonBinnedFormats, candidate));
                 });
             if (formats.empty())
                 continue;
-            for (const QCameraFormat &cameraFormat : formats)
-                videoFormats.append(cameraFormat);
+            appendTo(videoFormats, formats);
 
 #ifdef Q_OS_IOS
             // From Apple's docs (iOS):
