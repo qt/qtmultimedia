@@ -67,7 +67,8 @@ bool isGreyFormat(const AVPixFmtDescriptor *desc)
     return desc->nb_components == 1;
 }
 
-AVScore scoreTargetSwFormat(const AVPixFmtDescriptor *sourceSwFormatDesc, AVPixelFormat fmt)
+AVScore scoreTargetSwFormat(const AVPixFmtDescriptor *sourceSwFormatDesc, AVPixelFormat fmt,
+                            EncoderTarget target)
 {
     constexpr int AlphaMismatchPenalty = 50;
 
@@ -123,11 +124,18 @@ AVScore scoreTargetSwFormat(const AVPixFmtDescriptor *sourceSwFormatDesc, AVPixe
     else if (is444Format(desc))
         score -= 1;
 
-    if constexpr (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Android) {
-        // Add a slight preference for NV12 on Android
-        // as it's supported better than other 4:2:0 formats
+    // Add a slight preference for the 4:2:0 format best supported by the encoder target:
+    // hardware encoders consume NV12 more efficiently, software encoders are best served by
+    // the planar yuv420p.
+    switch (target) {
+    case EncoderTarget::Hardware:
         if (fmt == AV_PIX_FMT_NV12)
             score += 1;
+        break;
+    case EncoderTarget::Software:
+        if (fmt == AV_PIX_FMT_YUV420P)
+            score += 1;
+        break;
     }
 
     if (isGreyFormat(desc) && !isGreyFormat(sourceSwFormatDesc)) // we don't want greyscale formats
@@ -143,11 +151,11 @@ AVScore scoreTargetSwFormat(const AVPixFmtDescriptor *sourceSwFormatDesc, AVPixe
     return score;
 }
 
-auto targetSwFormatScoreCalculator(AVPixelFormat sourceFormat)
+auto targetSwFormatScoreCalculator(AVPixelFormat sourceFormat, EncoderTarget target)
 {
     const auto sourceSwFormatDesc = av_pix_fmt_desc_get(sourceFormat);
     return [=](AVPixelFormat fmt) {
-        return scoreTargetSwFormat(sourceSwFormatDesc, fmt);
+        return scoreTargetSwFormat(sourceSwFormatDesc, fmt, target);
     };
 }
 
@@ -353,10 +361,10 @@ std::vector<AVPixelFormat> encoderPixelFormats(const Codec &codec, QSize resolut
     return probedPixelFormatCache->pixelFormats(codec, resolution, accel);
 }
 
-AVScore scoreTargetSwFormat(AVPixelFormat source, AVPixelFormat target)
+AVScore scoreTargetSwFormat(AVPixelFormat source, AVPixelFormat target, EncoderTarget encoderTarget)
 {
     const auto *desc = av_pix_fmt_desc_get(source);
-    return desc ? scoreTargetSwFormat(desc, target) : AVScore::NotSuitableAVScore;
+    return desc ? scoreTargetSwFormat(desc, target, encoderTarget) : AVScore::NotSuitableAVScore;
 }
 
 std::optional<AVPixelFormat> findTargetSWFormat(AVPixelFormat sourceSWFormat, const Codec &codec,
@@ -364,7 +372,9 @@ std::optional<AVPixelFormat> findTargetSWFormat(AVPixelFormat sourceSWFormat, co
 {
     using namespace QtMultimediaPrivate;
 
-    auto scoreTargetSwFormat = targetSwFormatScoreCalculator(sourceSWFormat);
+    // The hw accel path describes a hw encoder that consumes sw frames (e.g. mediacodec).
+    auto scoreTargetSwFormat =
+            targetSwFormatScoreCalculator(sourceSWFormat, EncoderTarget::Hardware);
 
     const auto constraints = accel.constraints();
     if (constraints && constraints->valid_sw_formats) {
@@ -410,7 +420,8 @@ std::vector<ScoredPixelFormat> findAndScoreTargetSWFormats(AVPixelFormat sourceS
 
     using namespace QtMultimediaPrivate;
 
-    auto scoreTargetSwFormat = targetSwFormatScoreCalculator(sourceSWFormat);
+    auto scoreTargetSwFormat = targetSwFormatScoreCalculator(
+            sourceSWFormat, accel ? EncoderTarget::Hardware : EncoderTarget::Software);
 
     auto score = views::transform([&](AVPixelFormat arg) {
         return ScoredPixelFormat{ arg, scoreTargetSwFormat(arg) };
@@ -492,7 +503,7 @@ std::optional<AVPixelFormat> findTargetFormat(AVPixelFormat sourceSWFormat, cons
         return sourceSWFormat;
     }
 
-    auto swScoreCalculator = targetSwFormatScoreCalculator(sourceSWFormat);
+    auto swScoreCalculator = targetSwFormatScoreCalculator(sourceSWFormat, EncoderTarget::Software);
     return findBestAVValue(pixelFormats, swScoreCalculator);
 }
 
@@ -504,7 +515,8 @@ AVScore findSWFormatScores(const Codec &codec, AVPixelFormat sourceSWFormat, QSi
         // are suspicious
         return MinAVScore;
 
-    auto formatScoreCalculator = targetSwFormatScoreCalculator(sourceSWFormat);
+    auto formatScoreCalculator =
+            targetSwFormatScoreCalculator(sourceSWFormat, EncoderTarget::Software);
     std::optional bestFormatWithScore =
             findBestAVValueWithScore(pixelFormats, formatScoreCalculator);
     if (bestFormatWithScore)
