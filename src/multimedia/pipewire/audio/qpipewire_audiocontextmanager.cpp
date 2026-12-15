@@ -23,7 +23,6 @@ QT_BEGIN_NAMESPACE
 namespace QtPipeWire {
 
 Q_APPLICATION_STATIC(QAudioContextManager, s_audioContextInstance)
-Q_STATIC_LOGGING_CATEGORY(lcPipewireRegistry, "qt.multimedia.pipewire.registry")
 
 QAudioContextManager::QAudioContextManager()
     : m_pwInstance{
@@ -36,8 +35,8 @@ QAudioContextManager::QAudioContextManager()
     m_pwInstance->runWithEventLoopLock([&] {
         auto connection = m_pwInstance->connectToDaemon();
         if (!connection) {
-            qCWarning(lcPipewireRegistry)
-                    << "Failed to connect to pipewire instance" << connection.error().message();
+            qCWarning(lcPipewire) << "Failed to connect to pipewire instance"
+                                  << connection.error().message();
             return;
         }
         m_coreConnection = std::move(*connection);
