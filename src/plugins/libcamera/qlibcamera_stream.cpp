@@ -104,6 +104,7 @@ q23::expected<QVideoFrame, QString> createZeroCopyFrame(QLibCameraDmaBufRegistry
             });
         }
         const QSpan<const DmaBufPlane> planeSpan(planes.data(), planes.size());
+        const bool cacheImages = qIsDmaBufImageCacheEnabled(registry.cacheImages());
 
         using Buffer = MaterializingVideoBuffer<DmaBufSource, QLibCameraDmaBufRegistry,
                                                 QDmaBufVideoBuffer>;
@@ -111,7 +112,7 @@ q23::expected<QVideoFrame, QString> createZeroCopyFrame(QLibCameraDmaBufRegistry
                 Buffer::wrapOrMaterialize(registry, request, DmaBufSource(dmaBuf, *layout), format,
                                           // QDmaBufVideoBuffer args:
                                           format, planeSpan, dmaBuf, DmaBufImportMode::PerPlane,
-                                          qIsDmaBufImageCacheEnabled() ? dmaBuf : nullptr);
+                                          cacheImages ? dmaBuf : nullptr);
     } else {
         // Formats without a zero-copy layout (e.g. JPEG) hold only the bytes the driver used.
         const auto metadataPlanes = buffer.metadata().planes();
