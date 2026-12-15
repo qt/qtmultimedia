@@ -421,7 +421,7 @@ public:
                     *m_registry, index, DmaBufSource(buf, *m_layout), m_format,
                     // QDmaBufVideoBuffer args:
                     m_format, planeSpan, buf, DmaBufImportMode::PerPlane,
-                    qIsDmaBufImageCacheEnabled() ? buf : nullptr);
+                    qIsDmaBufImageCacheEnabled(true) ? buf : nullptr);
         } else {
             // no zero-copy format: wrap the DMA-BUF into a plain MaterializingVideoBuffer without
             // zero-copy machinery
