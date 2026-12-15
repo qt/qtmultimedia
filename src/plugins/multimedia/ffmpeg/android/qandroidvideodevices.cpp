@@ -8,6 +8,7 @@
 #include <QtCore/qcoreapplication_platform.h>
 #include <QtCore/qjnienvironment.h>
 #include <QtCore/qloggingcategory.h>
+#include <QtCore/qset.h>
 
 #include <QtFFmpegMediaPluginImpl/private/qandroidvideoframebuffer_p.h>
 
@@ -147,8 +148,13 @@ QList<QCameraDevice> QAndroidVideoDevices::findVideoInputs() const
             return { width, height };
         };
 
+        // Older Android emulator versions have proven to enumerate some formats multiple times.
+        QSet<QSize> addedVideoSizes;
         for (const auto &sizeString : videoSizes) {
             auto size = sizeFromString(sizeString);
+            if (addedVideoSizes.contains(size))
+                continue;
+            addedVideoSizes.insert(size);
             info->videoFormats.append(
                     createCameraFormat(size.width(), size.height(), minFps, maxFps));
         }

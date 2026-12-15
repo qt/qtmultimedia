@@ -23,10 +23,6 @@ android android-mediabackend
 android android-mediabackend
 android ffmpeg-mediabackend
 
-# Formats differing only in color range compare equal, so they are listed twice
-[videoFormats_containsNoDuplicates_withEachCameraDevice]
-android ffmpeg-mediabackend
-
 # Android: Frames are stamped with the previous frame's timestamp, so the first two
 # frames share a start time
 [capturedFrames_havePresentationTimesInIncreasingOrder]
