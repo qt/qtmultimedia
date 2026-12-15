@@ -24,7 +24,6 @@
 
 #include <pipewire/pipewire.h>
 
-#include <optional>
 #include <system_error>
 
 QT_BEGIN_NAMESPACE
