@@ -4,6 +4,7 @@
 #include "qandroidaudiosink_p.h"
 
 #include "qaaudiocallbackcontext_p.h"
+#include "qaaudiosinkstate_p.h"
 #include "qandroidaudioutil_p.h"
 
 #include <QtMultimedia/private/qaudiohelpers_p.h>
@@ -157,11 +158,14 @@ void QAndroidAudioSinkStream::suspend()
 {
     Q_ASSERT(thread()->isCurrentThread());
     m_stream->stop();
+    setState(SinkState::Suspended);
 }
 
 void QAndroidAudioSinkStream::resume()
 {
     Q_ASSERT(thread()->isCurrentThread());
+    if (m_state != SinkState::Running)
+        setState(SinkState::Running);
     if (!m_stream->start())
         handleError();
 }
@@ -185,7 +189,7 @@ void QAndroidAudioSinkStream::stop(ShutdownPolicy policy)
 
 void QAndroidAudioSinkStream::stop()
 {
-    if (isIdle() || m_audioCallback)
+    if (isIdle() || m_audioCallback || m_state == SinkState::Suspended)
         return reset();
 
     stopIdleDetection();
@@ -205,10 +209,18 @@ void QAndroidAudioSinkStream::stop()
     m_self = shared_from_this();
 }
 
+void QAndroidAudioSinkStream::setState(SinkState state)
+{
+    Q_ASSERT(thread()->isCurrentThread());
+    Q_ASSERT(isValidSinkTransition(m_state, state));
+    m_state = state;
+}
+
 void QAndroidAudioSinkStream::reset()
 {
     Q_ASSERT(thread()->isCurrentThread());
     m_stream->stop();
+    setState(SinkState::Stopped);
 }
 
 void QAndroidAudioSinkStream::updateStreamIdle(bool arg)

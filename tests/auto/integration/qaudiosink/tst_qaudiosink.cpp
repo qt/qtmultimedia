@@ -205,6 +205,8 @@ private slots:
     void coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree(); // QTBUG-151333
     void coreaudio_startOnDisconnectedDevice_failsCleanly(); // QTBUG-152461
 #endif
+    void destroyRunning_releasesStream_data();
+    void destroyRunning_releasesStream();
     void callbackContext_dispatchesToStreamOnlyWhileAttached();
     void callbackContext_detach_waitsForRunningCallback();
     void destroy_while_running(); // should be last test to catch crash on exit
@@ -1803,6 +1805,70 @@ void tst_QAudioSink::coreaudio_startOnDisconnectedDevice_failsCleanly()
     }
 }
 #endif
+
+void tst_QAudioSink::destroyRunning_releasesStream_data()
+{
+    QTest::addColumn<bool>("continuous");
+    QTest::addColumn<bool>("waitUntilIdle");
+    QTest::addColumn<bool>("suspend");
+
+    QTest::newRow("continuous, suspended") << true << false << true;
+}
+
+void tst_QAudioSink::destroyRunning_releasesStream()
+{
+    // Destroying a running sink drains it, and has to release the stream afterwards. AAudio
+    // allows 8 per process.
+
+    QFETCH(bool, continuous);
+    QFETCH(bool, waitUntilIdle);
+    QFETCH(bool, suspend);
+
+    // Exhausted streams only show as a low latency warning, the sink falls back to another type
+    static std::atomic<int> lowLatencyWarnings;
+    lowLatencyWarnings = 0;
+    static QtMessageHandler previousHandler;
+    previousHandler = qInstallMessageHandler(
+            [](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+                if (message.contains("Low latency performance mode not set"_L1))
+                    ++lowLatencyWarnings;
+                previousHandler(type, context, message);
+            });
+    auto restoreHandler = qScopeGuard([&] { qInstallMessageHandler(previousHandler); });
+
+    const QAudioFormat format = audioDevice.preferredFormat();
+
+    constexpr int cycles = 20;
+    for (int cycle = 0; cycle != cycles; ++cycle) {
+        AudioPullSource source(continuous, format);
+        if (!continuous)
+            source.available = format.bytesForDuration(500'000);
+        source.open(QIODeviceBase::ReadOnly);
+
+        auto sink = std::make_unique<QAudioSink>(audioDevice, format);
+        sink->start(&source);
+        QCOMPARE(sink->error(), QAudio::NoError);
+        QTRY_COMPARE_GT(sink->processedUSecs(), 0);
+
+        if (waitUntilIdle)
+            QTRY_COMPARE_WITH_TIMEOUT(sink->state(), QAudio::IdleState, 5s);
+
+        if (suspend) {
+            sink->suspend();
+            QTRY_COMPARE(sink->state(), QAudio::SuspendedState);
+        }
+
+        sink.reset();
+
+        // Warning from the start means the device has no low latency streams, not a leak
+        if (cycle == 0 && lowLatencyWarnings > 0)
+            QSKIP("Low latency streams not available");
+        QCOMPARE(lowLatencyWarnings.load(), 0);
+
+        // Let the backend release the stream
+        QTest::qWait(250ms);
+    }
+}
 
 #ifdef Q_OS_ANDROID
 namespace {
