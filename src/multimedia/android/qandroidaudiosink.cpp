@@ -138,7 +138,8 @@ void QAndroidAudioSinkStream::suspend()
 void QAndroidAudioSinkStream::resume()
 {
     Q_ASSERT(thread()->isCurrentThread());
-    m_stream->start();
+    if (!m_stream->start())
+        handleError();
 }
 
 void QAndroidAudioSinkStream::stop(ShutdownPolicy policy)
@@ -231,15 +232,15 @@ QAndroidAudioSinkStream::processCallback(QSpan<std::byte> audioSpan) noexcept Q_
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
-void QAndroidAudioSinkStream::handleError(aaudio_result_t)
+void QAndroidAudioSinkStream::handleError(std::optional<aaudio_result_t> error)
 {
     // Handle as IO error which closes the stream
     // TODO: Check for underruns
     requestStop();
-    invokeOnAppThread([this] {
-        // clang-format off
+    invokeOnAppThread([this, error] {
+        if (error)
+            qCWarning(qLcAndroidAudioSink) << "Stream error:" << AAudio_convertResultToText(*error);
         handleIOError(m_parent);
-        // clang-format on
     });
 }
 

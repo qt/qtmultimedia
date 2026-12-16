@@ -70,7 +70,7 @@ private:
     aaudio_data_callback_result_t processRingbuffer(QSpan<std::byte> audioSpan,
                                                     int numFrames) noexcept Q_DECL_NONBLOCKING_FUNCTION;
     aaudio_data_callback_result_t processCallback(QSpan<std::byte> audioSpan) noexcept Q_DECL_NONBLOCKING_FUNCTION;
-    void handleError(aaudio_result_t error);
+    void handleError(std::optional<aaudio_result_t> error = std::nullopt);
 
     QAndroidAudioSink *m_parent{ nullptr };
     std::shared_ptr<QAndroidAudioSinkStream> m_self;
