@@ -15,7 +15,9 @@
 // We mean it.
 //
 
+#include <QtMultimedia/qaudiodevice.h>
 #include <QtMultimedia/qaudioformat.h>
+#include <QtMultimedia/private/qaudiosystem_p.h>
 
 #include <aaudio/AAudio.h>
 
@@ -75,13 +77,18 @@ struct StreamBuilder
     Q_DISABLE_COPY_MOVE(StreamBuilder)
 
     QAudioFormat format;
-    AAudioStream_dataCallback callback;
-    AAudioStream_errorCallback errorCallback;
+    AAudioStream_dataCallback callback{ nullptr };
+    AAudioStream_errorCallback errorCallback{ nullptr };
     void *userData{ nullptr };
     StreamParameterSet params;
     int32_t deviceId{ AAUDIO_UNSPECIFIED };
     bool deviceIsBluetooth{ false };
     int32_t bufferCapacity{ AAUDIO_UNSPECIFIED };
+
+    // Shared sink and source setup: the device, buffer size and direction
+    void setTarget(const QAudioDevice &device,
+                   std::optional<QtMultimediaPrivate::NativePeriodFrames> nativePeriodFrames,
+                   aaudio_direction_t direction);
 
     void setupBuilder();
 
