@@ -67,6 +67,7 @@ public:
 private:
     void stop();
     void reset();
+    void finishDrain();
     void setState(SinkState state);
 
     // QPlatformAudioSinkStream overrides
@@ -80,6 +81,9 @@ private:
 
     QAndroidAudioSink *m_parent{ nullptr };
     std::shared_ptr<QAndroidAudioSinkStream> m_self;
+
+    QtPrivate::QAutoResetEvent m_drainFinished;
+    QMetaObject::Connection m_drainFinishedConnection;
 
     SinkState m_state{ SinkState::Running };
 
