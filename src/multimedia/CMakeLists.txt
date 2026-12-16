@@ -405,6 +405,7 @@ qt_internal_extend_target(Multimedia CONDITION ANDROID
     SOURCES
         android/qandroidaudiosource.cpp android/qandroidaudiosource_p.h
         android/qandroidaudiosink.cpp android/qandroidaudiosink_p.h
+        android/qaaudiocallbackcontext_p.h
         android/qandroidaudiodevice.cpp android/qandroidaudiodevice_p.h
         android/qandroidaudiodevices.cpp android/qandroidaudiodevices_p.h
         android/qandroidaudiojnitypes_p.h

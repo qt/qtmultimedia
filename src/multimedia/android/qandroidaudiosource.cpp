@@ -6,6 +6,8 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qpermissions.h>
 
+#include "qaaudiocallbackcontext_p.h"
+
 #include <QtMultimedia/private/qandroidaudiojnitypes_p.h>
 #include <QtMultimedia/private/qandroidaudioutil_p.h>
 
@@ -14,6 +16,8 @@ QT_BEGIN_NAMESPACE
 namespace QtAAudio {
 
 Q_STATIC_LOGGING_CATEGORY(qLcAndroidAudioSource, "qt.multimedia.android.audiosource")
+
+using SourceCallbackContext = CallbackContext<QAndroidAudioSourceStream>;
 
 QAndroidAudioSourceStream::QAndroidAudioSourceStream(QAudioDevice device,
                                                      const QAudioFormat &format,
@@ -39,19 +43,25 @@ QAndroidAudioSourceStream::QAndroidAudioSourceStream(QAudioDevice device,
 
     // TODO: Set input preset based on device
 
-    builder.userData = this;
+    m_callbackContext = std::make_shared<SourceCallbackContext>(this);
+
+    builder.userData = m_callbackContext.get();
+    builder.userDataOwner = m_callbackContext;
     builder.callback = [](AAudioStream *, void *userData, void *audioData,
-                          int32_t numFrames) -> int {
-        auto *stream = reinterpret_cast<QAndroidAudioSourceStream *>(userData);
-        Q_ASSERT(stream);
-        auto audioSpan = stream->getHostSpan(audioData, numFrames);
-        return stream->m_audioCallback ? stream->processCallback(audioSpan)
-                                       : stream->processRingbuffer(audioSpan, numFrames);
+                          int32_t numFrames) -> aaudio_data_callback_result_t {
+        return SourceCallbackContext::dispatch(
+                userData,
+                [&](QAndroidAudioSourceStream &stream) {
+                    auto audioSpan = stream.getHostSpan(audioData, numFrames);
+                    return stream.m_audioCallback ? stream.processCallback(audioSpan)
+                                                  : stream.processRingbuffer(audioSpan, numFrames);
+                },
+                [](SourceCallbackContext &) { return AAUDIO_CALLBACK_RESULT_STOP; });
     };
     builder.errorCallback = [](AAudioStream *, void *userData, aaudio_result_t error) -> void {
-        auto *stream = reinterpret_cast<QAndroidAudioSourceStream *>(userData);
-        Q_ASSERT(stream);
-        stream->handleError(error);
+        SourceCallbackContext::dispatch(
+                userData, [&](QAndroidAudioSourceStream &stream) { stream.handleError(error); },
+                [](SourceCallbackContext &) {});
     };
 
     builder.setupBuilder();
@@ -70,6 +80,7 @@ QAndroidAudioSourceStream::QAndroidAudioSourceStream(QAudioDevice device,
 
 QAndroidAudioSourceStream::~QAndroidAudioSourceStream()
 {
+    m_callbackContext->detach();
     QtJniTypes::QtAudioDeviceManager::callStaticMethod<void>("releaseAudioDevice",
                                                              m_audioDevice.id().toInt());
 }

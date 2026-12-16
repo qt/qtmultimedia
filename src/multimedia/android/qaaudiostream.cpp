@@ -125,6 +125,7 @@ void StreamBuilder::setupBuilder()
 }
 
 Stream::Stream(StreamBuilder &builder)
+    : m_userDataOwner(builder.userDataOwner)
 {
     // Request stream open
     auto result = AAudioStreamBuilder_openStream(builder.m_builder, &m_stream);
