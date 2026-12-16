@@ -3,6 +3,8 @@
 
 #include "qaaudiostream_p.h"
 
+#include "qandroidaudioutil_p.h"
+
 #include <QtMultimedia/private/qandroidaudiojnitypes_p.h>
 
 #include <chrono>
@@ -71,6 +73,18 @@ StreamBuilder::StreamBuilder(QAudioFormat format)
 StreamBuilder::~StreamBuilder()
 {
     AAudioStreamBuilder_delete(m_builder);
+}
+
+void StreamBuilder::setTarget(
+        const QAudioDevice &device,
+        std::optional<QtMultimediaPrivate::NativePeriodFrames> nativePeriodFrames,
+        aaudio_direction_t direction)
+{
+    deviceId = device.id().toInt();
+    deviceIsBluetooth = QAndroidAudioUtil::isBluetoothDevice(device);
+    bufferCapacity = nativePeriodFrames ? qToUnderlying(*nativePeriodFrames) : 1024;
+    params.sharingMode = AAUDIO_SHARING_MODE_SHARED;
+    params.direction = direction;
 }
 
 void StreamBuilder::setupBuilder()
