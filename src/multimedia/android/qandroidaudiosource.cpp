@@ -29,23 +29,13 @@ QAndroidAudioSourceStream::QAndroidAudioSourceStream(QAudioDevice device,
     qCDebug(qLcAndroidAudioSource) << "Creating source for device id:" << m_audioDevice.id()
                                    << ", description:" << m_audioDevice.description();
 
-    builder.deviceId = m_audioDevice.id().toInt();
-    builder.deviceIsBluetooth = QAndroidAudioUtil::isBluetoothDevice(m_audioDevice);
-
-    // Set buffer parameters
-    builder.bufferCapacity = m_nativePeriodFrames
-            ? qToUnderlying(*m_nativePeriodFrames)
-            : 1024;
+    builder.setTarget(m_audioDevice, m_nativePeriodFrames, AAUDIO_DIRECTION_INPUT);
 
     // NOTE: AAudio doesn't support UINT8, so convert to INT16 if that's requested
     if (format.sampleFormat() == QAudioFormat::UInt8) {
         m_hostFormat = format;
         m_hostFormat->setSampleFormat(QAudioFormat::Int16);
     }
-
-    // Set builder parameters for audio source
-    builder.params.sharingMode = AAUDIO_SHARING_MODE_SHARED;
-    builder.params.direction = AAUDIO_DIRECTION_INPUT;
 
     // TODO: Set input preset based on device
 

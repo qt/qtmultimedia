@@ -28,13 +28,7 @@ QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAud
     qCDebug(qLcAndroidAudioSink) << "Creating sink for device id:" << m_audioDevice.id()
                                  << ", description:" << m_audioDevice.description();
 
-    builder.deviceId = m_audioDevice.id().toInt();
-    builder.deviceIsBluetooth = QAndroidAudioUtil::isBluetoothDevice(m_audioDevice);
-
-    // Set buffer parameters
-    builder.bufferCapacity = m_nativePeriodFrames
-            ? qToUnderlying(*m_nativePeriodFrames)
-            : 1024;
+    builder.setTarget(m_audioDevice, m_nativePeriodFrames, AAUDIO_DIRECTION_OUTPUT);
 
     // NOTE: AAudio doesn't support UINT8, so convert to INT16 if that's requested
     if (format.sampleFormat() == QAudioFormat::UInt8) {
@@ -43,8 +37,6 @@ QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAud
     }
 
     // Set builder parameters for audio sink
-    builder.params.sharingMode = AAUDIO_SHARING_MODE_SHARED;
-    builder.params.direction = AAUDIO_DIRECTION_OUTPUT;
     switch (m_role) {
     case QtMultimediaPrivate::AudioEndpointRole::SoundEffect:
         builder.params.outputUsage = AAUDIO_USAGE_GAME;
