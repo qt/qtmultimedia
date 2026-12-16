@@ -27,6 +27,9 @@ namespace QtAAudio {
 
 class QAndroidAudioSource;
 
+template <typename StreamType>
+struct CallbackContext;
+
 class QAndroidAudioSourceStream final : public QtMultimediaPrivate::QPlatformAudioSourceStream
 {
     using QPlatformAudiosourceStream = QtMultimediaPrivate::QPlatformAudioSourceStream;
@@ -73,6 +76,7 @@ private:
 
     std::optional<AudioCallback> m_audioCallback;
 
+    std::shared_ptr<CallbackContext<QAndroidAudioSourceStream>> m_callbackContext;
     std::unique_ptr<QtAAudio::Stream> m_stream;
 
     std::optional<QAudioFormat> m_hostFormat;

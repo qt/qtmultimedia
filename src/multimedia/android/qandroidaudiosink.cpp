@@ -3,15 +3,21 @@
 
 #include "qandroidaudiosink_p.h"
 
+#include "qaaudiocallbackcontext_p.h"
 #include "qandroidaudioutil_p.h"
 
 #include <QtMultimedia/private/qaudiohelpers_p.h>
+
+#include <cstring>
+#include <type_traits>
 
 QT_BEGIN_NAMESPACE
 
 namespace QtAAudio {
 
 Q_STATIC_LOGGING_CATEGORY(qLcAndroidAudioSink, "qt.multimedia.android.audiosink")
+
+using SinkCallbackContext = CallbackContext<QAndroidAudioSinkStream>;
 
 QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAudioFormat &format,
                                                  std::optional<qsizetype> ringbufferSize,
@@ -56,19 +62,29 @@ QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAud
     if (QAndroidAudioUtil::supportsLowLatency())
         builder.params.performanceMode = AAUDIO_PERFORMANCE_MODE_LOW_LATENCY;
 
-    builder.userData = this;
+    m_callbackContext = std::make_shared<SinkCallbackContext>(this);
+
+    builder.userData = m_callbackContext.get();
+    builder.userDataOwner = m_callbackContext;
     builder.callback = [](AAudioStream *, void *userData, void *audioData,
-                          int32_t numFrames) -> int {
-        auto *stream = reinterpret_cast<QAndroidAudioSinkStream *>(userData);
-        Q_ASSERT(stream);
-        QSpan<std::byte> audioSpan = stream->getHostSpan(audioData, numFrames);
-        return stream->m_audioCallback ? stream->processCallback(audioSpan)
-                                       : stream->processRingbuffer(audioSpan, numFrames);
+                          int32_t numFrames) -> aaudio_data_callback_result_t {
+        return SinkCallbackContext::dispatch(
+                userData,
+                [&](QAndroidAudioSinkStream &stream) {
+                    QSpan<std::byte> audioSpan = stream.getHostSpan(audioData, numFrames);
+                    return stream.m_audioCallback ? stream.processCallback(audioSpan)
+                                                  : stream.processRingbuffer(audioSpan, numFrames);
+                },
+                [&](SinkCallbackContext &context) {
+                    // Stream destroyed, output silence
+                    std::memset(audioData, 0, size_t(numFrames) * context.bytesPerFrame);
+                    return AAUDIO_CALLBACK_RESULT_STOP;
+                });
     };
     builder.errorCallback = [](AAudioStream *, void *userData, aaudio_result_t error) -> void {
-        auto *stream = reinterpret_cast<QAndroidAudioSinkStream *>(userData);
-        Q_ASSERT(stream);
-        stream->handleError(error);
+        SinkCallbackContext::dispatch(
+                userData, [&](QAndroidAudioSinkStream &stream) { stream.handleError(error); },
+                [](SinkCallbackContext &) {});
     };
 
     builder.setupBuilder();
@@ -78,6 +94,14 @@ QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAud
         Q_ASSERT(builder.format.sampleFormat() == QAudioFormat::Float);
         m_hostFormat = builder.format;
     }
+
+    m_callbackContext->bytesPerFrame = (m_hostFormat ? *m_hostFormat : m_format).bytesPerFrame();
+}
+
+QAndroidAudioSinkStream::~QAndroidAudioSinkStream()
+{
+    Q_ASSERT(thread()->isCurrentThread());
+    m_callbackContext->detach();
 }
 
 bool QAndroidAudioSinkStream::open()
