@@ -17,6 +17,7 @@
 
 #include <private/qaudio_platform_implementation_support_p.h>
 
+#include "qaaudiosinkstate_p.h"
 #include "qaaudiostream_p.h"
 
 #include <memory>
@@ -66,6 +67,7 @@ public:
 private:
     void stop();
     void reset();
+    void setState(SinkState state);
 
     // QPlatformAudioSinkStream overrides
     void updateStreamIdle(bool arg) override;
@@ -78,6 +80,8 @@ private:
 
     QAndroidAudioSink *m_parent{ nullptr };
     std::shared_ptr<QAndroidAudioSinkStream> m_self;
+
+    SinkState m_state{ SinkState::Running };
 
     std::optional<AudioCallback> m_audioCallback;
 
