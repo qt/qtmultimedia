@@ -102,6 +102,7 @@ QAndroidAudioSinkStream::QAndroidAudioSinkStream(QAudioDevice device, const QAud
 QAndroidAudioSinkStream::~QAndroidAudioSinkStream()
 {
     Q_ASSERT(thread()->isCurrentThread());
+    Q_ASSERT(m_state != SinkState::Draining && !m_self); // Owns itself while draining
     m_callbackContext->detach();
 }
 
@@ -192,21 +193,28 @@ void QAndroidAudioSinkStream::stop()
     if (isIdle() || m_audioCallback || m_state == SinkState::Suspended)
         return reset();
 
-    stopIdleDetection();
-    connectIdleHandler([this] {
-        Q_ASSERT(thread()->isCurrentThread());
-        if (!isIdle()) // Only handle <not idle> -> <idle> transitions
-            return;
-
-        // We have written everything we want to write, synchronous stop on application thread
-        m_stream->stop();
-        m_self = nullptr; // might delete the instance
+    // The callback reports no idle after requestStop(), it signals when the ringbuffer is empty
+    m_drainFinishedConnection = m_drainFinished.callOnActivated([this] {
+        // clang-format off
+        finishDrain();
+        // clang-format on
     });
 
     m_parent = nullptr;
 
     // Take ownership of self to avoid deletion until AAudio stream is stopped
+    setState(SinkState::Draining);
     m_self = shared_from_this();
+}
+
+void QAndroidAudioSinkStream::finishDrain()
+{
+    Q_ASSERT(thread()->isCurrentThread());
+    QObject::disconnect(m_drainFinishedConnection);
+
+    m_stream->stop();
+    setState(SinkState::Stopped);
+    m_self = nullptr; // might delete the instance
 }
 
 void QAndroidAudioSinkStream::setState(SinkState state)
@@ -247,8 +255,10 @@ QAndroidAudioSinkStream::processRingbuffer(QSpan<std::byte> audioSpan,
                       audioSpan, numFrames,
                       QAudioHelperInternal::toNativeSampleFormat(m_hostFormat->sampleFormat()))
             : QPlatformAudioSinkStream::process(audioSpan, numFrames);
-    if (consumedFrames != static_cast<uint64_t>(numFrames) && isStopRequested())
+    if (consumedFrames != static_cast<uint64_t>(numFrames) && isStopRequested()) {
+        m_drainFinished.set();
         return AAUDIO_CALLBACK_RESULT_STOP;
+    }
 
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
@@ -276,6 +286,11 @@ void QAndroidAudioSinkStream::handleError(std::optional<aaudio_result_t> error)
     invokeOnAppThread([this, error] {
         if (error)
             qCWarning(qLcAndroidAudioSink) << "Stream error:" << AAudio_convertResultToText(*error);
+        if (m_state == SinkState::Draining) { // No parent to report to
+            setState(SinkState::Stopped);
+            m_self = nullptr;
+            return;
+        }
         handleIOError(m_parent);
     });
 }
