@@ -1812,6 +1812,9 @@ void tst_QAudioSink::destroyRunning_releasesStream_data()
     QTest::addColumn<bool>("waitUntilIdle");
     QTest::addColumn<bool>("suspend");
 
+    QTest::newRow("continuous") << true << false << false;
+    QTest::newRow("finite") << false << false << false;
+    QTest::newRow("finite, already idle") << false << true << false;
     QTest::newRow("continuous, suspended") << true << false << true;
 }
 
