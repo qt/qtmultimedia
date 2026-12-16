@@ -21,6 +21,8 @@
 
 #include <aaudio/AAudio.h>
 
+#include <memory>
+
 QT_BEGIN_NAMESPACE
 
 namespace QtAAudio {
@@ -55,6 +57,8 @@ private:
     // stream members
     AAudioStream *m_stream{ nullptr };
     bool m_areStreamParametersRespected{ false };
+
+    const std::shared_ptr<void> m_userDataOwner;
 };
 
 struct StreamParameterSet
@@ -80,6 +84,7 @@ struct StreamBuilder
     AAudioStream_dataCallback callback{ nullptr };
     AAudioStream_errorCallback errorCallback{ nullptr };
     void *userData{ nullptr };
+    std::shared_ptr<void> userDataOwner;
     StreamParameterSet params;
     int32_t deviceId{ AAUDIO_UNSPECIFIED };
     bool deviceIsBluetooth{ false };

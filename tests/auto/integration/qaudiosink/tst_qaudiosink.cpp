@@ -17,6 +17,9 @@
 #include <QtMultimedia/qaudiosink.h>
 #include <QtMultimedia/qmediadevices.h>
 #include <QtMultimedia/qwavedecoder.h>
+#ifdef Q_OS_ANDROID
+#  include <QtMultimedia/private/qaaudiocallbackcontext_p.h>
+#endif
 #include <QtMultimedia/private/qaudiosystem_p.h>
 #include <QtMultimedia/private/qplatformaudiodevices_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
@@ -32,6 +35,7 @@
 
 #include <atomic>
 #include <memory>
+#include <thread>
 
 QT_WARNING_DISABLE_DEPRECATED; // Tests use QWaveDecoder
 
@@ -201,6 +205,8 @@ private slots:
     void coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree(); // QTBUG-151333
     void coreaudio_startOnDisconnectedDevice_failsCleanly(); // QTBUG-152461
 #endif
+    void callbackContext_dispatchesToStreamOnlyWhileAttached();
+    void callbackContext_detach_waitsForRunningCallback();
     void destroy_while_running(); // should be last test to catch crash on exit
 
 private:
@@ -1797,6 +1803,82 @@ void tst_QAudioSink::coreaudio_startOnDisconnectedDevice_failsCleanly()
     }
 }
 #endif
+
+#ifdef Q_OS_ANDROID
+namespace {
+struct FakeCallbackStream
+{
+    int calls = 0;
+};
+} // namespace
+#endif
+
+void tst_QAudioSink::callbackContext_dispatchesToStreamOnlyWhileAttached()
+{
+#ifndef Q_OS_ANDROID
+    QSKIP("Android specific");
+#else
+    using Context = QtAAudio::CallbackContext<FakeCallbackStream>;
+    FakeCallbackStream stream;
+    Context context(&stream);
+    context.bytesPerFrame = 8;
+    void *userData = &context;
+
+    auto callback = [&] {
+        return Context::dispatch(
+                userData, [](FakeCallbackStream &s) { return ++s.calls; },
+                [](Context &c) { return -c.bytesPerFrame.load(); });
+    };
+    QCOMPARE(callback(), 1);
+    QCOMPARE(callback(), 2);
+    QCOMPARE(context.cbsInFlight, 0);
+
+    context.detach();
+    QCOMPARE(callback(), -8);
+    QCOMPARE(stream.calls, 2);
+    QCOMPARE(context.cbsInFlight, 0);
+#endif
+}
+
+void tst_QAudioSink::callbackContext_detach_waitsForRunningCallback()
+{
+#ifndef Q_OS_ANDROID
+    QSKIP("Android specific");
+#else
+    using Context = QtAAudio::CallbackContext<FakeCallbackStream>;
+    FakeCallbackStream stream;
+    Context context(&stream);
+    void *userData = &context;
+
+    std::atomic<bool> inCallback = false;
+    std::atomic<bool> release = false;
+    std::thread callbackThread([&] {
+        Context::dispatch(
+                userData,
+                [&](FakeCallbackStream &) {
+                    inCallback = true;
+                    while (!release)
+                        std::this_thread::yield();
+                    return 0;
+                },
+                [](Context &) { return 0; });
+    });
+    QTRY_VERIFY(inCallback);
+
+    std::atomic<bool> detached = false;
+    std::thread detachThread([&] {
+        context.detach();
+        detached = true;
+    });
+    QTest::qWait(200ms);
+    QVERIFY(!detached); // Waits for the callback
+
+    release = true;
+    QTRY_VERIFY(detached);
+    callbackThread.join();
+    detachThread.join();
+#endif
+}
 
 void tst_QAudioSink::destroy_while_running()
 {

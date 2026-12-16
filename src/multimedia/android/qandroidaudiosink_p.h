@@ -26,6 +26,9 @@ QT_BEGIN_NAMESPACE
 namespace QtAAudio {
 
 class QAndroidAudioSink;
+class QAndroidAudioSinkStream;
+template <typename StreamType>
+struct CallbackContext;
 
 class QAndroidAudioSinkStream final : public std::enable_shared_from_this<QAndroidAudioSinkStream>,
                                       public QtMultimediaPrivate::QPlatformAudioSinkStream
@@ -42,6 +45,7 @@ public:
                                      QAndroidAudioSink *parent, float volume,
                                      std::optional<NativePeriodFrames> nativePeriodFrames,
                                      AudioEndpointRole);
+    ~QAndroidAudioSinkStream();
     Q_DISABLE_COPY_MOVE(QAndroidAudioSinkStream)
 
     bool open();
@@ -78,6 +82,8 @@ private:
     std::optional<AudioCallback> m_audioCallback;
 
     AudioEndpointRole m_role;
+
+    std::shared_ptr<CallbackContext<QAndroidAudioSinkStream>> m_callbackContext;
 
     std::unique_ptr<QtAAudio::Stream> m_stream;
 
