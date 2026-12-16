@@ -67,7 +67,7 @@ private:
                                                     int numFrames) noexcept Q_DECL_NONBLOCKING_FUNCTION;
     aaudio_data_callback_result_t
     processCallback(QSpan<const std::byte> audioSpan) noexcept Q_DECL_NONBLOCKING_FUNCTION;
-    void handleError(aaudio_result_t error);
+    void handleError(std::optional<aaudio_result_t> error = std::nullopt);
 
     QAndroidAudioSource *m_parent;
 
