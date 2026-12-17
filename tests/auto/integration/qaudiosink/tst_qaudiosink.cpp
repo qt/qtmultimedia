@@ -201,6 +201,7 @@ private slots:
     void pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree(); // QTBUG-150678
 #ifdef Q_OS_MACOS
     void coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree(); // QTBUG-151333
+    void coreaudio_startOnDisconnectedDevice_failsCleanly(); // QTBUG-152461
 #endif
     void destroy_while_running(); // should be last test to catch crash on exit
 
@@ -1760,6 +1761,40 @@ void tst_QAudioSink::coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree()
         sink.reset();
 
         // Drain the queued handler while the sink is still alive
+        QTest::qWait(100ms);
+    }
+}
+
+void tst_QAudioSink::coreaudio_startOnDisconnectedDevice_failsCleanly()
+{
+    // A sink that is started on a device that has just been removed must not crash by destroying
+    // the audio unit while the IO thread is still running.
+
+    constexpr int cycles = 10;
+    for (int cycle = 0; cycle != cycles; ++cycle) {
+        const auto aggregate =
+                QCoreAudioAggregateDevice::create(QCoreAudioAggregateDevice::Direction::Output);
+        if (!aggregate)
+            QSKIP("Could not create a CoreAudio aggregate device");
+
+        const auto device = aggregate->waitForQtDevice(5s);
+        if (!device)
+            QSKIP("The CoreAudio aggregate device was not listed by QMediaDevices");
+
+        const QAudioFormat format = device->preferredFormat();
+        QAudioSink sink{ *device, format };
+        AudioPullSource source{ /*isContinuous=*/true, format };
+        source.open(QIODeviceBase::ReadOnly);
+
+        QVERIFY(aggregate->destroyAndWaitForDisconnectNotification(5s));
+
+        sink.start(&source);
+        if (sink.error() == QAudio::NoError)
+            sink.reset();
+        else
+            QCOMPARE(sink.error(), QAudio::OpenError);
+
+        // Drain queued disconnect handlers while the sink is still alive
         QTest::qWait(100ms);
     }
 }

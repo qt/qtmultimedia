@@ -45,6 +45,7 @@ QCoreAudioSinkStream::~QCoreAudioSinkStream()
 #ifdef Q_OS_MACOS
     cancelDisconnectFutures();
 #endif
+    invalidateAudioUnit();
 }
 
 bool QCoreAudioSinkStream::open()
