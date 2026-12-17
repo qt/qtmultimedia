@@ -5,6 +5,8 @@
 #include <QtMultimedia/qaudioformat.h>
 #include <QtMultimedia/qcameradevice.h>
 #include <QtMultimedia/qmediadevices.h>
+#include <QtMultimedia/private/qcameradevice_p.h>
+#include <QtMultimedia/private/qmultimedia_enum_to_string_converter_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
 #include <QtGui/qguiapplication.h>
@@ -21,6 +23,18 @@
 #include <optional>
 
 using namespace Qt::Literals;
+
+QT_BEGIN_NAMESPACE
+
+// clang-format off
+QT_MM_MAKE_STRING_RESOLVER(QVideoFrameFormat::ColorRange, QtMultimediaPrivate::EnumName,
+                           (QVideoFrameFormat::ColorRange::ColorRange_Unknown, "Unknown")
+                           (QVideoFrameFormat::ColorRange::ColorRange_Video, "Video")
+                           (QVideoFrameFormat::ColorRange::ColorRange_Full, "Full")
+                           );
+// clang-format on
+
+QT_END_NAMESPACE
 
 struct CLIArgs
 {
@@ -64,6 +78,12 @@ static QString positionToString(QCameraDevice::Position position)
     default:
         return "Unspecified";
     }
+}
+
+static QString colorRangeToString(QVideoFrameFormat::ColorRange colorRange)
+{
+    return QtMultimediaPrivate::StringResolver<QVideoFrameFormat::ColorRange>::toQString(colorRange)
+        .value_or(u"Unknown"_s);
 }
 
 static void printAudioDeviceInfo(QTextStream &out, const QAudioDevice &deviceInfo)
@@ -142,6 +162,20 @@ static void printVideoDeviceInfo(QTextStream &out, const QCameraDevice &cameraDe
         out.setFieldWidth(30);
         out << "Format: " << qSetFieldWidth(0)
             << QVideoFrameFormat::pixelFormatToString(format.pixelFormat()) << Qt::endl;
+        if (const QCameraFormatPrivate *formatPrivate = QCameraFormatPrivate::handle(format)) {
+            out.setFieldWidth(30);
+            out << "Color Range: " << qSetFieldWidth(0)
+                << colorRangeToString(formatPrivate->colorRange) << Qt::endl;
+            out.setFieldWidth(30);
+            out << "YUV Matrix: " << qSetFieldWidth(0)
+                << QDebug::toString(formatPrivate->yuvMatrix) << Qt::endl;
+            out.setFieldWidth(30);
+            out << "Color Primaries: " << qSetFieldWidth(0)
+                << QDebug::toString(formatPrivate->colorPrimaries) << Qt::endl;
+            out.setFieldWidth(30);
+            out << "Transfer Function: " << qSetFieldWidth(0)
+                << QDebug::toString(formatPrivate->transferFunction) << Qt::endl;
+        }
         out << Qt::endl;
     }
 

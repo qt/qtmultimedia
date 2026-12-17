@@ -5,6 +5,8 @@
 
 #include "qcamera_p.h"
 
+#include <QtMultimedia/private/qmultimedia_enum_to_string_converter_p.h>
+
 QT_BEGIN_NAMESPACE
 
 using namespace Qt::StringLiterals;
@@ -544,7 +546,43 @@ QDebug operator<<(QDebug d, const QCameraDevice &camera)
                                               camera.position())));
     return d.space();
 }
-#endif
+
+// clang-format off
+QT_MM_MAKE_STRING_RESOLVER(QCameraFormatPrivate::ColorPrimaries, QtMultimediaPrivate::EnumName,
+                           (QCameraFormatPrivate::ColorPrimaries::Unknown, "Unknown")
+                           (QCameraFormatPrivate::ColorPrimaries::Bt709, "BT.709")
+                           (QCameraFormatPrivate::ColorPrimaries::Bt601, "BT.601")
+                           (QCameraFormatPrivate::ColorPrimaries::Bt2020, "BT.2020")
+                           (QCameraFormatPrivate::ColorPrimaries::DisplayP3, "Display P3")
+                           (QCameraFormatPrivate::ColorPrimaries::Other, "Other")
+                           );
+QT_MM_DEFINE_QDEBUG_ENUM(QCameraFormatPrivate::ColorPrimaries);
+
+QT_MM_MAKE_STRING_RESOLVER(QCameraFormatPrivate::TransferFunction, QtMultimediaPrivate::EnumName,
+                           (QCameraFormatPrivate::TransferFunction::Unknown, "Unknown")
+                           (QCameraFormatPrivate::TransferFunction::Srgb, "sRGB")
+                           (QCameraFormatPrivate::TransferFunction::Bt709, "BT.709")
+                           (QCameraFormatPrivate::TransferFunction::Smpte240m, "SMPTE 240M")
+                           (QCameraFormatPrivate::TransferFunction::Hlg, "HLG")
+                           (QCameraFormatPrivate::TransferFunction::Pq, "PQ")
+                           (QCameraFormatPrivate::TransferFunction::AppleLog, "Apple Log")
+                           (QCameraFormatPrivate::TransferFunction::Linear, "Linear")
+                           (QCameraFormatPrivate::TransferFunction::Other, "Other")
+                           );
+QT_MM_DEFINE_QDEBUG_ENUM(QCameraFormatPrivate::TransferFunction);
+
+QT_MM_MAKE_STRING_RESOLVER(QCameraFormatPrivate::YuvMatrix, QtMultimediaPrivate::EnumName,
+                           (QCameraFormatPrivate::YuvMatrix::Unknown, "Unknown")
+                           (QCameraFormatPrivate::YuvMatrix::Bt601, "BT.601")
+                           (QCameraFormatPrivate::YuvMatrix::Bt709, "BT.709")
+                           (QCameraFormatPrivate::YuvMatrix::Bt2020, "BT.2020")
+                           (QCameraFormatPrivate::YuvMatrix::Other, "Other")
+                           );
+QT_MM_DEFINE_QDEBUG_ENUM(QCameraFormatPrivate::YuvMatrix);
+
+// clang-format on
+
+#endif // QT_NO_DEBUG_STREAM
 
 QT_END_NAMESPACE
 
