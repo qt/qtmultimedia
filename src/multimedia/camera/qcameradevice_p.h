@@ -82,6 +82,12 @@ public:
         return QCameraFormat(formatInfo.release());
     }
     QCameraFormat create() { return QCameraFormat(this); }
+
+#ifndef QT_NO_DEBUG_STREAM
+    friend Q_MULTIMEDIA_EXPORT QDebug operator<<(QDebug, ColorPrimaries);
+    friend Q_MULTIMEDIA_EXPORT QDebug operator<<(QDebug, TransferFunction);
+    friend Q_MULTIMEDIA_EXPORT QDebug operator<<(QDebug, YuvMatrix);
+#endif
 };
 
 class QCameraDevicePrivate : public QSharedData
