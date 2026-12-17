@@ -255,10 +255,16 @@ ColumnLayout {
                 ScrollBar.vertical: ScrollBar {}
 
                 // In the order of QCameraDevice::videoFormats, so that the cards are in the order of
-                // the index.
+                // the index. ListView keeps its model if the new one compares equal, and
+                // QCameraFormat ignores the color when comparing, so the device ID is part of each
+                // entry for devices whose formats differ only in color.
                 model: top.selectedDevice
                     ? top.selectedDevice.videoFormats
-                        .map((format, index) => ({ format: format, index: index }))
+                        .map((format, index) => ({
+                            deviceId: String(top.selectedDevice.id),
+                            format: format,
+                            index: index,
+                        }))
                     : []
 
                 delegate: FormatCard {
