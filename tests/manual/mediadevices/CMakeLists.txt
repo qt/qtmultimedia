@@ -17,7 +17,7 @@ endif()
 set(INSTALL_EXAMPLEDIR "${INSTALL_EXAMPLESDIR}/multimedia/mediadevices")
 
 if(NOT QT_BUILD_STANDALONE_TESTS AND NOT QT_BUILDING_QT)
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia MultimediaPrivate)
 endif()
 
 qt_add_executable(mediadevices
@@ -33,6 +33,7 @@ target_link_libraries(mediadevices PUBLIC
     Qt::Core
     Qt::Gui
     Qt::Multimedia
+    Qt::MultimediaPrivate
 )
 
 foreach(plugin_aggregate IN ITEMS qtmultimedia_backend_plugins qpa_default_plugins)

@@ -5,6 +5,7 @@
 #include <QtMultimedia/qaudioformat.h>
 #include <QtMultimedia/qcameradevice.h>
 #include <QtMultimedia/qmediadevices.h>
+#include <QtMultimedia/private/qplatformmediaintegration_p.h>
 
 #include <QtGui/qguiapplication.h>
 
@@ -27,6 +28,7 @@ struct CLIArgs
     bool video;
     bool monitor;
     bool listInThread;
+    std::optional<QString> mediaBackend;
 };
 
 struct DeviceSnapshot
@@ -255,7 +257,30 @@ std::optional<CLIArgs> parseArgs(QCoreApplication &app)
     };
     parser.addOption(monitorOption);
 
+    QCommandLineOption mediaBackendOption{
+        u"media-backend"_s,
+        u"Media backend to use, one of: %1."_s.arg(
+            QPlatformMediaIntegration::availableBackends().join(u", ")),
+        u"backend"_s,
+    };
+    parser.addOption(mediaBackendOption);
+
     parser.process(app);
+
+    std::optional<QString> mediaBackend;
+    if (parser.isSet(mediaBackendOption)) {
+        QString value = parser.value(mediaBackendOption);
+        const QStringList backends = QPlatformMediaIntegration::availableBackends();
+        for (const QString &backend : backends) {
+            if (backend.compare(value.trimmed(), Qt::CaseInsensitive) == 0)
+                mediaBackend = backend;
+        }
+        if (!mediaBackend) {
+            qInfo().noquote() << u"Unknown or unavailable media backend \"%1\". Available: %2."_s
+                .arg(value, backends.join(u", "));
+            return std::nullopt;
+        }
+    }
 
     const bool noAudio = parser.isSet(noAudioOption);
     const bool noVideo = parser.isSet(noVideoOption);
@@ -266,7 +291,11 @@ std::optional<CLIArgs> parseArgs(QCoreApplication &app)
     }
 
     return CLIArgs{
-        !noAudio, !noVideo, parser.isSet(monitorOption), parser.isSet(listInThreadOption),
+        !noAudio,
+        !noVideo,
+        parser.isSet(monitorOption),
+        parser.isSet(listInThreadOption),
+        mediaBackend,
     };
 }
 
@@ -339,6 +368,17 @@ int main(int argc, char *argv[])
     std::optional<CLIArgs> args = parseArgs(app);
     if (!args)
         return 1;
+
+    if (args->mediaBackend) {
+        QPlatformMediaIntegration::setBackend(*args->mediaBackend);
+        QString actual = QPlatformMediaIntegration::instance()->name();
+        if (actual.compare(*args->mediaBackend, Qt::CaseInsensitive) != 0) {
+            qInfo().noquote() << u"Requested media backend \"%1\" but got \"%2\"."_s.arg(
+                *args->mediaBackend,
+                actual);
+            return 1;
+        }
+    }
 
     return run(*args);
 }
