@@ -33,8 +33,7 @@ Frame {
         { name: "Color range", value: details.colorRange },
         { name: "YUV matrix", value: details.yuvMatrix },
         { name: "Primaries", value: details.colorPrimaries },
-        { name: "Transfer function", value: details.transferFunction },
-        { name: "Compression", value: details.compression }
+        { name: "Transfer function", value: details.transferFunction }
     ]
 
     ColumnLayout {
