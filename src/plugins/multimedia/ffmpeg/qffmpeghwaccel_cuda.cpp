@@ -263,9 +263,12 @@ std::optional<CudaFrameGeometry> cudaFrameGeometry(AVPixelFormat swFormat)
 class CudaTextureHandles final : public QVideoFrameTexturesHandles
 {
 public:
-    CudaTextureHandles(int nPlanes, PerPlaneArray<quint64> handles,
+    CudaTextureHandles(int nPlanes, PerPlaneArray<quint64> handles, AVBufferUPtr deviceKeepAlive,
                        std::shared_ptr<void> parentKeepAlive)
-        : m_nPlanes(nPlanes), m_handles(handles), m_parentKeepAlive(std::move(parentKeepAlive))
+        : m_nPlanes(nPlanes),
+          m_handles(handles),
+          m_deviceKeepAlive(std::move(deviceKeepAlive)),
+          m_parentKeepAlive(std::move(parentKeepAlive))
     {
     }
 
@@ -277,6 +280,8 @@ public:
 private:
     const int m_nPlanes;
     const PerPlaneArray<quint64> m_handles;
+    const AVBufferUPtr
+            m_deviceKeepAlive; // keeps the CUDA context alive, must be before m_parentKeepAlive
     const std::shared_ptr<void>
             m_parentKeepAlive; // keeps the converter (and its GL/Vulkan resources) alive
 };
@@ -439,8 +444,9 @@ public:
             handles[i] = quint64(m_planes[i]->texture);
         }
 
-        return std::make_unique<CudaTextureHandles>(geometry->planeCount, handles,
-                                                    shared_from_this());
+        return std::make_unique<CudaTextureHandles>(
+                geometry->planeCount, handles, AVBufferUPtr(av_buffer_ref(framesCtx->device_ref)),
+                shared_from_this());
     }
 
 private:
@@ -828,8 +834,9 @@ public:
             return nullptr;
         }
 
-        return std::make_unique<CudaTextureHandles>(geometry->planeCount, handles,
-                                                    shared_from_this());
+        return std::make_unique<CudaTextureHandles>(
+                geometry->planeCount, handles, AVBufferUPtr(av_buffer_ref(framesCtx->device_ref)),
+                shared_from_this());
     }
 
 private:
