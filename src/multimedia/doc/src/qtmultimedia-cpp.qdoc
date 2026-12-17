@@ -5,6 +5,7 @@
     \module QtMultimedia
     \title Qt Multimedia Module C++ Classes
     \ingroup modules
+    \meta {toc}{nonessential}
     \qtvariable multimedia
     \qtcmakepackage Multimedia
 
