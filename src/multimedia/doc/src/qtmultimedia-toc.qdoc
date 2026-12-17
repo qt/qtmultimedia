@@ -15,6 +15,12 @@
     \li \l {Camera Overview}
     \li \l {Qt Multimedia Widgets}
     \li \l {Qt Multimedia on macOS and iOS}{Platform Notes - macOS and iOS}
+        \list
+            \li \l qt_add_ios_ffmpeg_libraries()
+                \list
+                \generatelist cmake-variables-qtmultimedia
+                \endlist
+        \endlist
     \li \l {Qt Multimedia on WebAssembly}{Platform Notes - WebAssembly}
     \li \l {Qt Multimedia on Windows}{Platform Notes - Windows}
     \li \l {Qt Multimedia on Linux}{Platform Notes - Linux}

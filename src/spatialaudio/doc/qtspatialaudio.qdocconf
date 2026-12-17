@@ -34,7 +34,7 @@ qhp.QtSpatialAudio.subprojects.classes.sortPages = true
 
 qhp.QtSpatialAudio.subprojects.qmltypes.title = QML Types
 qhp.QtSpatialAudio.subprojects.qmltypes.indexTitle = Qt Spatial Audio QML Types
-qhp.QtSpatialAudio.subprojects.qmltypes.selectors = qmlclass
+qhp.QtSpatialAudio.subprojects.qmltypes.selectors = qmltype
 qhp.QtSpatialAudio.subprojects.qmltypes.sortPages = true
 
 qhp.QtSpatialAudio.subprojects.examples.title = Examples
