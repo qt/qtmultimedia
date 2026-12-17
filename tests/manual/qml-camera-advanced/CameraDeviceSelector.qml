@@ -16,7 +16,8 @@ RowLayout {
         implicitContentWidthPolicy: ComboBox.WidestText
         model: Object.values(mediaDevices.allCameraDevicesSoFarDict)
             .map((item) => { return {
-                displayText: item.device.description + (item.connected ? "" : " (Disconnected)"),
+                displayText: item.device.description + " (id " + String(item.device.id) + ")"
+                    + (item.connected ? "" : " (Disconnected)"),
                 device: item.device } })
         valueRole: "device"
         textRole: "displayText"

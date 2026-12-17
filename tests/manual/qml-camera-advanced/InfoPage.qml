@@ -193,6 +193,11 @@ ColumnLayout {
                                     : deviceDelegate.modelData.description
                             }
                             Label {
+                                text: "id " + String(deviceDelegate.modelData.id)
+                                font.pixelSize: 11
+                                opacity: 0.7
+                            }
+                            Label {
                                 visible: deviceDelegate.modelData.isDefault
                                 text: "Default"
                                 font.pixelSize: 11
@@ -233,7 +238,7 @@ ColumnLayout {
         Layout.minimumWidth: 0
         title: top.selectedDevice
             ? "Formats for " + top.selectedDevice.description
-                + " (" + videoFormatsListView.count + ")"
+                + " (id " + String(top.selectedDevice.id) + ", " + videoFormatsListView.count + ")"
             : "Formats"
 
         Frame {
