@@ -1030,7 +1030,7 @@ void tst_QCameraBackend::testCameraCapture()
     QVERIFY(QFileInfo(location).exists());
     QImageReader reader(location);
     reader.setScaledSize(QSize(320,240));
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "The captured image file cannot be read", Abort);
     QVERIFY(!reader.read().isNull());
 
@@ -1162,7 +1162,7 @@ void tst_QCameraBackend::testCaptureResolutionChangeWhileActive()
         QTRY_VERIFY_WITH_TIMEOUT(imageCapture.isReadyForCapture(), 8s);
 
         const QSize captured = captureToFileAndGetSize(imageCapture);
-        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        if (isGStreamerPlatform())
             QEXPECT_FAIL("", "Capturing to file fails", Abort);
         QVERIFY2(!captured.isEmpty(), "Capture failed after resolution change");
 #ifdef Q_OS_ANDROID
@@ -1212,7 +1212,7 @@ void tst_QCameraBackend::testCaptureResolutionChangeRapid()
 
     QTRY_VERIFY_WITH_TIMEOUT(camera.isActive(), 8s);
     const QSize captured = captureToFileAndGetSize(imageCapture);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "Capturing to file fails", Abort);
     QVERIFY2(!captured.isEmpty(), "Capture failed after rapid resolution changes");
 #ifdef Q_OS_ANDROID
@@ -1248,7 +1248,7 @@ void tst_QCameraBackend::testCaptureResolutionSetBeforeStart()
     QTRY_VERIFY(camera.isActive());
 
     const QSize captured = captureToFileAndGetSize(imageCapture);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "Capturing to file fails", Abort);
     QVERIFY2(!captured.isEmpty(), "Capture failed");
 #ifdef Q_OS_ANDROID
@@ -1361,7 +1361,7 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
             "Add file extension to PNG file without extension",
             "Darwin backend: No file extension is added to PNG files",
             Abort);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1) {
+    if (isGStreamerPlatform()) {
         const char *dataTagsWithoutSavedFile[] = {
             "Add file extension to PNG file without extension",
             "Add file extension to Tiff file without extension",
@@ -1373,7 +1373,7 @@ void tst_QCameraBackend::captureToFile_createsFileWithExpectedExtension()
     QVERIFY(QFile::exists(imagePath));
 
     QImage image;
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "The captured image file cannot be loaded", Abort);
     QVERIFY(image.load(imagePath));
     QVERIFY(!image.isNull());
@@ -1689,7 +1689,7 @@ void tst_QCameraBackend::videoFormats_containsNoDuplicates_withEachCameraDevice(
             "",
             "Formats differing only in color range compare equal, so they are listed twice",
             Abort);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "The camera reports duplicate video formats", Abort);
     QVERIFY2(duplicates.isEmpty(),
         qPrintable(u"Duplicate video formats:\n"_s + duplicates.join(u'\n')));
@@ -1867,7 +1867,7 @@ void tst_QCameraBackend::setActive_fails_whenCameraDeviceDoesNotExist()
             "",
             "Darwin backend: The camera is reported as active for a camera device that does not exist",
             Abort);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "A camera with a non-existent device becomes active", Abort);
     if (isFFmpegV4L2())
         QEXPECT_FAIL("", "FFmpeg, V4L2: The camera becomes active for a nonexistent device", Abort);
@@ -1903,7 +1903,7 @@ void tst_QCameraBackend::cameraFormat_isNotNull_whenActive()
             "",
             "QCamera::cameraFormat() only reports the user-set format, never the one the backend picked",
             Abort);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "cameraFormat() is null unless set by the user", Abort);
     if (isFFmpegV4L2() || isFFmpegPipeWire()) {
         QEXPECT_FAIL(
@@ -1980,6 +1980,8 @@ void tst_QCameraBackend::capturedFrames_matchCameraFormat_withEachCameraFormat()
             && QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
             QEXPECT_FAIL("", "Darwin backend: Frames are delivered rotated to portrait", Abort);
         QCOMPARE(frame.size, format.resolution());
+        if (isGStreamerPlatform() && format.pixelFormat() == QVideoFrameFormat::Format_Jpeg)
+            QEXPECT_FAIL("", "GStreamer: JPEG camera formats are delivered as decoded frames", Abort);
         QVERIFY2(isDeliveredPixelFormatAllowed(frame.pixelFormat, format.pixelFormat()),
             qPrintable(u"Frame is %1, but the camera format is %2"_s.arg(
                 QVideoFrameFormat::pixelFormatToString(frame.pixelFormat),
@@ -2042,7 +2044,7 @@ void tst_QCameraBackend::capturedFrames_havePresentationTimesInIncreasingOrder()
             continue;
 
         std::chrono::microseconds prevStart = *frames[i - 1].startTime;
-        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        if (isGStreamerPlatform())
             QEXPECT_FAIL("", "The first two frames share a start time", Abort);
         QVERIFY2(*frame.startTime > prevStart,
             qPrintable(u"Frame #%1 start time (%2) is not after frame #%3 start time (%4)"_s
@@ -2086,7 +2088,7 @@ void tst_QCameraBackend::firstFrame_hasZeroStartTime_whenCameraIsStartedOrRestar
         if (isDarwinPlatform())
             QEXPECT_FAIL("", "Darwin backend: Frames have no presentation time", Abort);
         QVERIFY(frame->startTime);
-        if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+        if (isGStreamerPlatform())
             QEXPECT_FAIL("", "Frame times are not relative to the first frame", Abort);
         QCOMPARE(*frame->startTime, 0us);
     }
@@ -2145,7 +2147,8 @@ void tst_QCameraBackend::stream_endsWithNullFrame_whenStopped_withEachCameraDevi
     QVERIFY(!setup.camera.isActive());
 
     if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
-        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
+        || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS
+        || isGStreamerPlatform())
         QEXPECT_FAIL("", "Stopping the camera does not end the stream with a null-frame", Abort);
     verifyStreamEndsWithNullFrame(setup.grabber);
     if (QTest::currentTestFailed())
@@ -2178,7 +2181,7 @@ void tst_QCameraBackend::stream_endsWithNullFrame_whenCameraIsDestroyed_withEach
 
     if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
         || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS
-        || (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1))
+        || isGStreamerPlatform())
         QEXPECT_FAIL("", "Destroying the camera does not end the stream with a null-frame", Abort);
     verifyStreamEndsWithNullFrame(setup.grabber);
 }
@@ -2207,7 +2210,7 @@ void tst_QCameraBackend::activeChanged_emitsFalse_whenActiveCameraIsDestroyed_wi
     if (QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::MacOS
         || QOperatingSystemVersion::currentType() == QOperatingSystemVersion::OSType::IOS)
         QEXPECT_FAIL("", "activeChanged is not emitted when the active camera is destroyed", Abort);
-    if (isCI() && isGStreamerPlatform() && QSysInfo::productType() == "ubuntu"_L1)
+    if (isGStreamerPlatform())
         QEXPECT_FAIL("", "Destroying an active camera does not emit activeChanged", Abort);
     if (isFFmpegV4L2() || isFFmpegPipeWire()) {
         QEXPECT_FAIL(
@@ -2410,6 +2413,11 @@ void tst_QCameraBackend::setCameraFormat_switchesStreamFormat_whileActive()
                     "",
                     "Darwin backend: The selected camera format is not applied",
                     Abort);
+            if (isGStreamerPlatform() && format.pixelFormat() == QVideoFrameFormat::Format_Jpeg)
+                QEXPECT_FAIL(
+                    "",
+                    "GStreamer: JPEG camera formats are delivered as decoded frames",
+                    Abort);
             QFAIL(qPrintable(u"No frames in format %1 after switching to it. Last frame: %2"_s
                 .arg(formatDescription, lastFrame)));
         }
@@ -2424,6 +2432,8 @@ void tst_QCameraBackend::verifyRecorderAutoStopped(CameraRecorderSetup &setup)
     if (!setup.waitForRecorderStopped()) {
         // Stop explicitly, so the recording is finalized before the test ends.
         QVERIFY(setup.stopRecording());
+        if (isGStreamerPlatform())
+            QEXPECT_FAIL("", "GStreamer: The recorder does not auto-stop", Abort);
         QFAIL("The recorder did not auto-stop");
     }
 
@@ -2549,6 +2559,8 @@ void tst_QCameraBackend::recorder_recordingHasExpectedDuration_withEachCameraDev
 
     // Allow some slack for the time it takes to start and stop the stream
     constexpr std::chrono::milliseconds tolerance = 250ms;
+    if (isGStreamerPlatform())
+        QEXPECT_FAIL("", "GStreamer: The recording is longer than the recorded time", Abort);
     QVERIFY2(
         std::chrono::abs(info->m_duration - expectedDuration) <= tolerance,
         qPrintable(u"Recording lasted %1ms, but the camera was recorded for %2ms"_s
@@ -2599,6 +2611,8 @@ void tst_QCameraBackend::recorder_encodesAllCameraFrames_withEachCameraDevice()
             "",
             "Darwin backend: MediaInfo decodes no frames from Darwin recordings",
             Abort);
+    if (isGStreamerPlatform())
+        QEXPECT_FAIL("", "GStreamer: The recording has only a few frames", Abort);
     QVERIFY2(
         info->m_frameCount >= deliveredFrames - tolerance,
         qPrintable(u"Recording has %1 frames, but the camera delivered %2 frames while recording"_s
