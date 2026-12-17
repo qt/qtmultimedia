@@ -45,11 +45,17 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     implicitContentWidthPolicy: ComboBox.WidestText
+                    // ComboBox keeps its model if the new one compares equal, and QCameraFormat
+                    // ignores the color when comparing, so the device ID is part of each entry.
                     model: top.camera.cameraDevice.videoFormats
                         .slice()
                         .sort((a, b) => top.camera.customCameraFormatSortDelegate(a, b))
                         .map((item) => {
-                            return { value: item, text: top.camera.cameraFormatToString(item) }
+                            return {
+                                deviceId: String(top.camera.cameraDevice.id),
+                                value: item,
+                                text: top.camera.cameraFormatToString(item),
+                            }
                         })
                     textRole: "text"
                     displayText: top.camera.cameraFormatToString(top.camera.cameraFormat)
