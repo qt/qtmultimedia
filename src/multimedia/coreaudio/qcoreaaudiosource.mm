@@ -46,6 +46,7 @@ QCoreAudioSourceStream::~QCoreAudioSourceStream()
 #ifdef Q_OS_MACOS
     cancelDisconnectFutures();
 #endif
+    invalidateAudioUnit();
 
     if (m_audioConverter)
         AudioConverterDispose(m_audioConverter);
