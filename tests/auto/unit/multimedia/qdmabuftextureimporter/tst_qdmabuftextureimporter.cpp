@@ -194,6 +194,12 @@ private slots:
     void bindEglImageTextures_roundTripsPixelData_whenImageIsBoundToTexture();
     void bindEglImageTextures_createsIndependentTextures_whenSameImagesAreBoundTwice();
     void createEglImageTextures_returnsTexturesAndImages_whenGivenUdmabufBackedSource();
+    void importDmaBufEglImages_returnsImagePerPlane_whenGivenUdmabufBackedNV12Planes();
+    void importDmaBufEglImages_returnsSingleImage_whenImportModeIsSingleImage();
+    void importDmaBufEglImages_failsRecoverably_whenFormatHasNoSingleImageFourcc();
+    void importDmaBufTextures_roundTripsPixelData_whenBindingImportedImages();
+    void importDmaBufTextures_createsIndependentTextures_whenBindingSameImagesTwice();
+    void importDmaBufTextures_keepsKeepAliveUntilHandlesAreReleased_whenBindingImportedImages();
 };
 
 void tst_QDmaBufTextureImporter::
@@ -786,6 +792,214 @@ void tst_QDmaBufTextureImporter::
     QCOMPARE_EQ(imports->images.size(), size_t(1));
     QVERIFY(imports->textures[0].isValid());
     QVERIFY(imports->images[0].isValid());
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufEglImages_returnsImagePerPlane_whenGivenUdmabufBackedNV12Planes()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    QSpan<const DRMFormat> drmFormats = dmaBufFourccFromPixelFormat(QVideoFrameFormat::Format_NV12);
+    QVERIFY(drmFormats.size() == 2);
+
+    std::optional<Nv12UdmabufPlanes> nv12 = createNv12UdmabufPlanes(drmFormats);
+    if (!nv12)
+        QSKIP("Could not create udmabuf-backed NV12 test planes");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    q23::expected<DmaBufEglImages, FailureSeverity> images = importDmaBufEglImages(
+            gl.rhi(), *gl.eglContext,
+            QSpan<const DmaBufPlane>(nv12->planes.data(), nv12->planes.size()),
+            QVideoFrameFormat::Format_NV12, QSize(nv12Width, nv12Height));
+
+    if (!images)
+        QSKIP("Importing a CPU-backed dma-buf as EGL images failed; the driver/EGL "
+              "implementation on this system likely doesn't support it (see the qWarning "
+              "above for the specific EGL error)");
+
+    QCOMPARE_EQ(images->images.size(), qsizetype(2));
+    for (const EGLImageHandle &image : images->images)
+        QVERIFY(image.isValid());
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufEglImages_returnsSingleImage_whenImportModeIsSingleImage()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    const bool previousForce = QVideoTextureHelper::forceGlTextureExternalOesIsSet();
+    auto restoreForce = qScopeGuard(
+            [&] { QVideoTextureHelper::setForceGlTextureExternalOesIsSet(previousForce); });
+    QVideoTextureHelper::setForceGlTextureExternalOesIsSet(false);
+
+    static constexpr std::array<DRMFormat, 2> combinedFormats = { DRMFormat::NV12,
+                                                                  DRMFormat::NV12 };
+
+    std::optional<Nv12UdmabufPlanes> nv12 = createNv12UdmabufPlanes(
+            QSpan<const DRMFormat>(combinedFormats.data(), combinedFormats.size()));
+    if (!nv12)
+        QSKIP("Could not create udmabuf-backed NV12 test planes");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    q23::expected<DmaBufEglImages, FailureSeverity> images = importDmaBufEglImages(
+            gl.rhi(), *gl.eglContext,
+            QSpan<const DmaBufPlane>(nv12->planes.data(), nv12->planes.size()),
+            QVideoFrameFormat::Format_NV12, QSize(nv12Width, nv12Height),
+            DmaBufImportMode::SingleImage);
+
+    if (!images)
+        QSKIP("Importing a CPU-backed dma-buf as a single EGL image failed; the driver/EGL "
+              "implementation on this system likely doesn't support multi-plane EGL images "
+              "(see the qWarning above for the specific EGL error)");
+
+    QCOMPARE_EQ(images->images.size(), qsizetype(1));
+    QVERIFY(images->images[0].isValid());
+    QCOMPARE_EQ(images->texturePixelFormat, QVideoFrameFormat::Format_RGBA8888);
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufEglImages_failsRecoverably_whenFormatHasNoSingleImageFourcc()
+{
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    // The format is rejected before any plane is imported, so the fd is never used.
+    const DmaBufPlane plane{ -1, 0, 0, DRMFormat::ARGB8888 };
+
+    q23::expected<DmaBufEglImages, FailureSeverity> images =
+            importDmaBufEglImages(gl.rhi(), *gl.eglContext, QSpan<const DmaBufPlane>(&plane, 1),
+                                  QVideoFrameFormat::Format_RGBA8888, QSize(nv12Width, nv12Height),
+                                  DmaBufImportMode::SingleImage);
+
+    QVERIFY(!images);
+    QCOMPARE_EQ(images.error(), FailureSeverity::recoverable);
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufTextures_roundTripsPixelData_whenBindingImportedImages()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const DmaBufPlane plane = buffer->plane();
+    q23::expected<DmaBufEglImages, FailureSeverity> images =
+            importDmaBufEglImages(gl.rhi(), *gl.eglContext, QSpan(&plane, 1),
+                                  QVideoFrameFormat::Format_RGBA8888, rgbaSize);
+    if (!images)
+        QSKIP("Importing a CPU-backed dma-buf as EGL images failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity> handles =
+            importDmaBufTextures(gl.rhi(), *gl.eglContext, *images);
+    if (!handles)
+        QSKIP("Binding the imported EGL images failed; the driver likely cannot sample them");
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    const quint64 texture = (*handles)->textureHandle(gl.rhi(), 0);
+    QVERIFY(texture != 0);
+
+    auto readback = readBackPlane(gl.rhi(), texture, rgbaSize, QRhiTexture::RGBA8);
+    if (!readback)
+        QFAIL(qPrintable(u"Failed to read back RGBA plane: "_s + readback.error()));
+    QCOMPARE(*readback, buffer->pixels);
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufTextures_createsIndependentTextures_whenBindingSameImagesTwice()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const DmaBufPlane plane = buffer->plane();
+    q23::expected<DmaBufEglImages, FailureSeverity> images =
+            importDmaBufEglImages(gl.rhi(), *gl.eglContext, QSpan(&plane, 1),
+                                  QVideoFrameFormat::Format_RGBA8888, rgbaSize);
+    if (!images)
+        QSKIP("Importing a CPU-backed dma-buf as EGL images failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    auto first = importDmaBufTextures(gl.rhi(), *gl.eglContext, *images);
+    if (!first)
+        QSKIP("Binding the imported EGL images failed; the driver likely cannot sample them");
+    auto second = importDmaBufTextures(gl.rhi(), *gl.eglContext, *images);
+    QVERIFY(second);
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    QCOMPARE_NE((*first)->textureHandle(gl.rhi(), 0), (*second)->textureHandle(gl.rhi(), 0));
+
+    // The images stay usable after the frame that used them first is gone.
+    first->reset();
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    auto readback = readBackPlane(gl.rhi(), (*second)->textureHandle(gl.rhi(), 0), rgbaSize,
+                                  QRhiTexture::RGBA8);
+    if (!readback)
+        QFAIL(qPrintable(u"Failed to read back RGBA plane: "_s + readback.error()));
+    QCOMPARE(*readback, buffer->pixels);
+
+    auto third = importDmaBufTextures(gl.rhi(), *gl.eglContext, *images);
+    QVERIFY(third);
+}
+
+void tst_QDmaBufTextureImporter::
+        importDmaBufTextures_keepsKeepAliveUntilHandlesAreReleased_whenBindingImportedImages()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const DmaBufPlane plane = buffer->plane();
+    q23::expected<DmaBufEglImages, FailureSeverity> images =
+            importDmaBufEglImages(gl.rhi(), *gl.eglContext, QSpan(&plane, 1),
+                                  QVideoFrameFormat::Format_RGBA8888, rgbaSize);
+    if (!images)
+        QSKIP("Importing a CPU-backed dma-buf as EGL images failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    auto keepAlive = std::make_shared<int>(0);
+    std::weak_ptr<int> weak = keepAlive;
+
+    auto handles = importDmaBufTextures(gl.rhi(), *gl.eglContext, *images, std::move(keepAlive));
+    if (!handles)
+        QSKIP("Binding the imported EGL images failed; the driver likely cannot sample them");
+
+    QVERIFY(!weak.expired());
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    handles->reset();
+    QVERIFY(weak.expired());
 }
 
 int main(int argc, char *argv[])
