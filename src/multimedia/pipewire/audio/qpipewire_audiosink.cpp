@@ -69,7 +69,11 @@ bool QPipewireAudioSinkStream::start(QIODevice *device)
 {
     createStream(StreamType::Ringbuffer);
 
-    Q_ASSERT(hasStream());
+    if (!hasStream()) {
+        requestStop();
+        return false;
+    }
+
     auto sinkNodeSerial = findSinkNodeSerial();
     if (!sinkNodeSerial) {
         requestStop();
@@ -110,7 +114,11 @@ bool QPipewireAudioSinkStream::start(AudioCallback audioCallback)
 {
     createStream(StreamType::Callback);
 
-    Q_ASSERT(hasStream());
+    if (!hasStream()) {
+        requestStop();
+        return false;
+    }
+
     auto sinkNodeSerial = findSinkNodeSerial();
     if (!sinkNodeSerial) {
         requestStop();
@@ -215,6 +223,8 @@ void QPipewireAudioSinkStream::handleDeviceRemoved()
         return;
     requestStop();
     disconnectQIODeviceConnections();
+    // release the pw_stream and its data-loop thread: nothing else will do it for an idle sink
+    disconnectStream();
     handleIOError(std::exchange(m_parent, nullptr));
 }
 

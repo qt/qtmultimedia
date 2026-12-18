@@ -187,6 +187,7 @@ private slots:
 
 #if QT_CONFIG(process) && QT_CONFIG(pipewire)
     void pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree(); // QTBUG-150678
+    void pipewire_deviceRemoval_releasesStream(); // QTBUG-153712
 #endif
 #ifdef Q_OS_MACOS
     void coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree(); // QTBUG-151333
@@ -1699,6 +1700,44 @@ void tst_QAudioSink::pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree()
 
     // give a regressed implementation time to use-after-free
     QTest::qWait(2s);
+}
+#endif
+
+#if QT_CONFIG(process) && QT_CONFIG(pipewire)
+void tst_QAudioSink::pipewire_deviceRemoval_releasesStream()
+{
+    // Regression test for QTBUG-153712: a sink that is not deleted after its device was removed
+    // used to keep its pw_stream alive.
+
+    if (!isPipewireBackend())
+        QSKIP("This test is specific to the PipeWire backend (QTBUG-153712)");
+
+    const std::unique_ptr<QPipewireNullSink> nullSink = QPipewireNullSink::create();
+    if (!nullSink)
+        QSKIP("Could not create a PipeWire null sink via pactl; is a PipeWire session running?");
+
+    const std::optional<QAudioDevice> nullSinkDevice = nullSink->waitForQtDevice(5s);
+    QVERIFY(nullSinkDevice);
+
+    const std::optional<int> baselineStreams = QPipewireNullSink::countOwnStreams();
+    if (!baselineStreams)
+        QSKIP("Could not query PipeWire objects via pw-dump");
+
+    AudioPullSource feeder(/*isContinuous=*/true, nullSinkDevice->preferredFormat());
+    feeder.open(QIODeviceBase::ReadOnly);
+
+    QAudioSink sink(*nullSinkDevice, nullSinkDevice->preferredFormat());
+    sink.start(&feeder);
+    QCOMPARE(sink.error(), QAudio::NoError);
+    QTRY_COMPARE_GT(QPipewireNullSink::countOwnStreams().value_or(-1), *baselineStreams);
+
+    QVERIFY(nullSink->remove());
+
+    QTRY_COMPARE_WITH_TIMEOUT(sink.error(), QAudio::IOError, 5s);
+
+    // the sink object is still alive, but its stream has to be gone
+    QTRY_COMPARE_WITH_TIMEOUT(QPipewireNullSink::countOwnStreams().value_or(-1), *baselineStreams,
+                              5s);
 }
 #endif
 
