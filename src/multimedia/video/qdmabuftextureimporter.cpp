@@ -172,12 +172,12 @@ static bool isExternalOesOnly(const QEglImageFunctions &eglFunctions, EGLDisplay
             .value_or(false);
 }
 
-q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
-importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
-                     QVideoFrameFormat::PixelFormat qtFormat, QSize frameSize,
-                     std::shared_ptr<void> keepAlive, DmaBufImportMode importMode)
+q23::expected<DmaBufEglImages, FailureSeverity>
+importDmaBufEglImages(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
+                      QVideoFrameFormat::PixelFormat qtFormat, QSize frameSize,
+                      DmaBufImportMode importMode)
 {
-    qCDebug(qLDmaBuf) << "Importing textures from DMA buffer," << qtFormat;
+    qCDebug(qLDmaBuf) << "Importing EGL images from DMA buffer," << qtFormat;
     const EGLDisplay eglDisplay = eglContext.eglDisplay();
 
     const auto *desc = QVideoTextureHelper::textureDescription(qtFormat);
@@ -236,14 +236,43 @@ importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, QSpan<const D
     for (const DmaBufImageAttribs &imageAttribs : attribs)
         sources.push_back(EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, imageAttribs.span() });
 
-    q23::expected<EglImageTextures, EglImageImportError> imports =
-            createEglImageTextures(rhi, eglContext, sources, glTarget);
-    if (!imports)
-        return q23::unexpected(classifyImportError(imports.error(), eglDisplay, imagePlanes));
+    q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed> created =
+            createEglImages(eglContext, sources);
+    if (!created) {
+        return q23::unexpected(classifyImportError(EglImageImportError{ created.error() },
+                                                   eglDisplay, imagePlanes));
+    }
+
+    DmaBufEglImages result{ {}, texturePixelFormat, glTarget };
+    for (EGLImageHandle &image : *created)
+        result.images.push_back(std::move(image));
+    return result;
+}
+
+q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
+importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, const DmaBufEglImages &images,
+                     std::shared_ptr<void> keepAlive)
+{
+    q23::expected<std::vector<GlTextureHandle>, TextureBindFailed> textures =
+            bindEglImageTextures(rhi, eglContext, images.images, images.glTarget);
+    if (!textures)
+        return q23::unexpected(FailureSeverity::recoverable);
+
+    return std::make_unique<EglImageTextureHandles>(
+            rhi, std::move(*textures), images.texturePixelFormat, std::move(keepAlive));
+}
+
+q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
+importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
+                     QVideoFrameFormat::PixelFormat qtFormat, QSize frameSize,
+                     std::shared_ptr<void> keepAlive, DmaBufImportMode importMode)
+{
+    auto images = importDmaBufEglImages(rhi, eglContext, planes, qtFormat, frameSize, importMode);
+    if (!images)
+        return q23::unexpected(images.error());
 
     // EGL allows the images to be destroyed once the textures are bound.
-    return std::make_unique<EglImageTextureHandles>(rhi, std::move(imports->textures),
-                                                    texturePixelFormat, std::move(keepAlive));
+    return importDmaBufTextures(rhi, eglContext, *images, std::move(keepAlive));
 }
 
 } // namespace QtMultimediaPrivate

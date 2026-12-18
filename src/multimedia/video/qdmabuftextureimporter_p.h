@@ -23,6 +23,7 @@
 
 #include <QtCore/qsize.h>
 #include <QtCore/qspan.h>
+#include <QtCore/qvarlengtharray.h>
 #include <QtCore/private/qexpected_p.h>
 
 #include <memory>
@@ -34,6 +35,24 @@ QT_BEGIN_NAMESPACE
 class QRhi;
 
 namespace QtMultimediaPrivate {
+
+// Destroying the images needs no current GL context, so they can be released on any thread.
+struct DmaBufEglImages
+{
+    QVarLengthArray<EGLImageHandle, 4> images;
+
+    QVideoFrameFormat::PixelFormat texturePixelFormat = QVideoFrameFormat::Format_Invalid;
+    GLenum glTarget = GL_TEXTURE_2D;
+};
+
+Q_MULTIMEDIA_EXPORT q23::expected<DmaBufEglImages, FailureSeverity>
+importDmaBufEglImages(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
+                      QVideoFrameFormat::PixelFormat qtFormat, QSize frameSize,
+                      DmaBufImportMode importMode = DmaBufImportMode::PerPlane);
+
+Q_MULTIMEDIA_EXPORT q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
+importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, const DmaBufEglImages &images,
+                     std::shared_ptr<void> keepAlive = {});
 
 Q_MULTIMEDIA_EXPORT q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity>
 importDmaBufTextures(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
