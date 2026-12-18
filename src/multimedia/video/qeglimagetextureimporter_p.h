@@ -106,6 +106,13 @@ struct EglImageTextures
     std::vector<EGLImageHandle> images;
 };
 
+Q_MULTIMEDIA_EXPORT q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed>
+createEglImages(const EglImageContext &, QSpan<const EglImageSource>);
+
+Q_MULTIMEDIA_EXPORT q23::expected<std::vector<GlTextureHandle>, TextureBindFailed>
+bindEglImageTextures(QRhi &, const EglImageContext &, QSpan<const EGLImageHandle> images,
+                     GLenum glTarget);
+
 Q_MULTIMEDIA_EXPORT q23::expected<EglImageTextures, EglImageImportError>
 createEglImageTextures(QRhi &, const EglImageContext &, QSpan<const EglImageSource>,
                        GLenum glTarget);
