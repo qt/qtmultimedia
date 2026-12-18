@@ -69,30 +69,14 @@ EglImageTextureHandles::~EglImageTextureHandles()
     m_rhi.makeThreadLocalNativeContextCurrent();
 }
 
-q23::expected<EglImageTextures, EglImageImportError>
-createEglImageTextures(QRhi &rhi, const EglImageContext &context,
-                       QSpan<const EglImageSource> sources, GLenum glTarget)
+q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed>
+createEglImages(const EglImageContext &context, QSpan<const EglImageSource> sources)
 {
-    Q_ASSERT(rhi.backend() == QRhi::OpenGLES2);
-
-    rhi.makeThreadLocalNativeContextCurrent();
-
-    QOpenGLContext *glContext = context.glContext();
-    QOpenGLFunctions functions(glContext);
     const auto &eglImageFunctions = QEglImageFunctions::instance();
     const EGLDisplay eglDisplay = context.eglDisplay();
 
-    EglImageTextures result;
-    result.textures.reserve(sources.size());
-    result.images.reserve(sources.size());
-
-    qsizetype boundUnits = 0;
-    const auto unbindUnits = qScopeGuard([&] {
-        for (qsizetype index = 0; index < boundUnits; ++index) {
-            functions.glActiveTexture(GL_TEXTURE0 + GLenum(index));
-            functions.glBindTexture(glTarget, 0);
-        }
-    });
+    std::vector<EGLImageHandle> images;
+    images.reserve(sources.size());
 
     for (qsizetype index = 0; index < sources.size(); ++index) {
         const EglImageSource &source = sources[index];
@@ -103,7 +87,36 @@ createEglImageTextures(QRhi &rhi, const EglImageContext &context,
             qCWarning(qLcEglImage) << "eglCreateImage failed for image" << index << "with" << error;
             return q23::unexpected{ EglImageCreationFailed{ index, error } };
         }
+        images.push_back(std::move(image));
+    }
 
+    return images;
+}
+
+q23::expected<std::vector<GlTextureHandle>, TextureBindFailed>
+bindEglImageTextures(QRhi &rhi, const EglImageContext &context, QSpan<const EGLImageHandle> images,
+                     GLenum glTarget)
+{
+    Q_ASSERT(rhi.backend() == QRhi::OpenGLES2);
+
+    rhi.makeThreadLocalNativeContextCurrent();
+
+    QOpenGLContext *glContext = context.glContext();
+    QOpenGLFunctions functions(glContext);
+    const auto &eglImageFunctions = QEglImageFunctions::instance();
+
+    std::vector<GlTextureHandle> textures;
+    textures.reserve(images.size());
+
+    qsizetype boundUnits = 0;
+    const auto unbindUnits = qScopeGuard([&] {
+        for (qsizetype index = 0; index < boundUnits; ++index) {
+            functions.glActiveTexture(GL_TEXTURE0 + GLenum(index));
+            functions.glBindTexture(glTarget, 0);
+        }
+    });
+
+    for (qsizetype index = 0; index < images.size(); ++index) {
         GLuint rawTexture = 0;
         functions.glGenTextures(1, &rawTexture);
         GlTextureHandle texture{ rawTexture, GlTextureDeleter(glContext) };
@@ -117,7 +130,7 @@ createEglImageTextures(QRhi &rhi, const EglImageContext &context,
         functions.glTexParameteri(glTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
         while (glGetError() != GL_NO_ERROR) { }
-        eglImageFunctions.glEGLImageTargetTexture2DOES(glTarget, image.get());
+        eglImageFunctions.glEGLImageTargetTexture2DOES(glTarget, images[index].get());
 
         const GLError glError = GLError(glGetError());
         if (glError != GLError::NoError) {
@@ -128,11 +141,25 @@ createEglImageTextures(QRhi &rhi, const EglImageContext &context,
             return q23::unexpected{ TextureBindFailed{ glError } };
         }
 
-        result.images.push_back(std::move(image));
-        result.textures.push_back(std::move(texture));
+        textures.push_back(std::move(texture));
     }
 
-    return result;
+    return textures;
+}
+
+q23::expected<EglImageTextures, EglImageImportError>
+createEglImageTextures(QRhi &rhi, const EglImageContext &context,
+                       QSpan<const EglImageSource> sources, GLenum glTarget)
+{
+    auto images = createEglImages(context, sources);
+    if (!images)
+        return q23::unexpected{ EglImageImportError{ images.error() } };
+
+    auto textures = bindEglImageTextures(rhi, context, *images, glTarget);
+    if (!textures)
+        return q23::unexpected{ EglImageImportError{ textures.error() } };
+
+    return EglImageTextures{ std::move(*textures), std::move(*images) };
 }
 
 } // namespace QtMultimediaPrivate

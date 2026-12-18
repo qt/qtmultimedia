@@ -6,6 +6,7 @@
 #include <QtTest/qtest.h>
 #include <QtMultimedia/private/qdmabuftextureimporter_p.h>
 #include <QtMultimedia/private/qeglimagefunctions_p.h>
+#include <QtMultimedia/private/qeglimagetextureimporter_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
 #include <QtMultimedia/private/qmultimedia_gl_support_p.h>
 #include <QtMultimedia/private/qvideotexturehelper_p.h>
@@ -78,6 +79,99 @@ std::optional<Nv12UdmabufPlanes> createNv12UdmabufPlanes(QSpan<const DRMFormat> 
     return result;
 }
 
+constexpr int rgbaWidth = 4;
+constexpr int rgbaHeight = 4;
+constexpr int rgbaBytesPerPixel = 4;
+constexpr int rgbaStride = rgbaWidth * rgbaBytesPerPixel;
+constexpr QSize rgbaSize{ rgbaWidth, rgbaHeight };
+
+struct GlTestEnvironment
+{
+    std::optional<OffscreenGlRhi> offscreen;
+    std::optional<EglImageContext> eglContext;
+
+    QRhi &rhi() { return *offscreen->rhi; }
+
+    // Returns why the environment is unavailable, or an empty string on success.
+    QString init()
+    {
+        q23::expected<OffscreenGlRhi, QString> created = createOffscreenGlRhi();
+        if (!created)
+            return u"Could not create an OpenGL ES2 QRhi backend on this system: "_s
+                    + created.error();
+
+        offscreen = std::move(*created);
+        eglContext.emplace(offscreen->rhi.get());
+        if (!eglContext->isValid())
+            return u"EGL DMABUF import is not available (no EGL display or missing GL "
+                   "extensions); try running with QT_XCB_GL_INTEGRATION=xcb_egl"_s;
+        return {};
+    }
+};
+
+struct RgbaUdmabuf
+{
+    QUniqueFileDescriptorHandle memfd;
+    QUniqueFileDescriptorHandle dmabufFd;
+    QByteArray pixels;
+
+    DmaBufPlane plane() const
+    {
+        return { dmabufFd.get(), 0, quint32(rgbaStride),
+                 dmaBufFourccFromPixelFormat(QVideoFrameFormat::Format_RGBA8888)[0] };
+    }
+};
+
+// byte order in memory is R, G, B, A.
+QByteArray solidRgbaPixels(uchar r, uchar g, uchar b)
+{
+    QByteArray pixels(rgbaStride * rgbaHeight, '\0');
+    for (int i = 0; i < rgbaWidth * rgbaHeight; ++i) {
+        char *p = pixels.data() + i * rgbaBytesPerPixel;
+        p[0] = char(r);
+        p[1] = char(g);
+        p[2] = char(b);
+        p[3] = char(255);
+    }
+    return pixels;
+}
+
+std::optional<RgbaUdmabuf> createRgbaUdmabuf(QByteArray pixels)
+{
+    const quint64 bufferSize = udmabufPageAlignedSize(pixels.size());
+
+    QUniqueFileDescriptorHandle memfd =
+            createUdmabufTestMemfd(pixels, bufferSize, "tst_qdmabuftextureimporter");
+    if (!memfd)
+        return std::nullopt;
+
+    QUniqueFileDescriptorHandle dmabufFd = createUdmabufFd(memfd, bufferSize);
+    if (!dmabufFd)
+        return std::nullopt;
+
+    return RgbaUdmabuf{ std::move(memfd), std::move(dmabufFd), std::move(pixels) };
+}
+
+std::array<EGLAttrib, 13> rgbaImageAttribs(int fd)
+{
+    return {
+        EGL_LINUX_DRM_FOURCC_EXT,
+        EGLAttrib(
+                qToUnderlying(dmaBufFourccFromPixelFormat(QVideoFrameFormat::Format_RGBA8888)[0])),
+        EGL_WIDTH,
+        EGLAttrib(rgbaWidth),
+        EGL_HEIGHT,
+        EGLAttrib(rgbaHeight),
+        EGL_DMA_BUF_PLANE0_FD_EXT,
+        EGLAttrib(fd),
+        EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+        0,
+        EGL_DMA_BUF_PLANE0_PITCH_EXT,
+        EGLAttrib(rgbaStride),
+        EGL_NONE,
+    };
+}
+
 } // namespace
 
 class tst_QDmaBufTextureImporter : public QObject
@@ -95,6 +189,11 @@ private slots:
     void importDmaBufTextures_failsRecoverably_whenFormatHasNoSingleImageFourcc();
     void createEglImageTextures_reportsCreationFailure_whenFdIsInvalid();
     void createTexturesFromHandles_exposesSingleTexture_whenGivenSingleImageHandles();
+    void createEglImages_returnsImagePerSource_whenGivenUdmabufBackedPlane();
+    void createEglImages_reportsIndexOfFailedImage_whenLaterSourceHasInvalidFd();
+    void bindEglImageTextures_roundTripsPixelData_whenImageIsBoundToTexture();
+    void bindEglImageTextures_createsIndependentTextures_whenSameImagesAreBoundTwice();
+    void createEglImageTextures_returnsTexturesAndImages_whenGivenUdmabufBackedSource();
 };
 
 void tst_QDmaBufTextureImporter::
@@ -514,6 +613,179 @@ void tst_QDmaBufTextureImporter::
         QCOMPARE_EQ(textures->texture(0)->flags().testFlag(QRhiTexture::ExternalOES),
                     texturePixelFormat == QVideoFrameFormat::Format_SamplerExternalOES);
     }
+}
+
+void tst_QDmaBufTextureImporter::createEglImages_returnsImagePerSource_whenGivenUdmabufBackedPlane()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const std::array<EGLAttrib, 13> attribs = rgbaImageAttribs(buffer->dmabufFd.get());
+    const std::array<EglImageSource, 2> sources{
+        EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) },
+        EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) },
+    };
+
+    q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed> images =
+            createEglImages(*gl.eglContext, QSpan<const EglImageSource>(sources));
+    if (!images)
+        QSKIP("Creating an EGL image from a CPU-backed dma-buf failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    QCOMPARE_EQ(images->size(), size_t(2));
+    for (const EGLImageHandle &image : *images)
+        QVERIFY(image.isValid());
+}
+
+void tst_QDmaBufTextureImporter::
+        createEglImages_reportsIndexOfFailedImage_whenLaterSourceHasInvalidFd()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const std::array<EGLAttrib, 13> validAttribs = rgbaImageAttribs(buffer->dmabufFd.get());
+    const std::array<EGLAttrib, 13> invalidAttribs = rgbaImageAttribs(-1);
+    const std::array<EglImageSource, 2> sources{
+        EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(validAttribs) },
+        EglImageSource{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(invalidAttribs) },
+    };
+
+    if (!createEglImages(*gl.eglContext, QSpan<const EglImageSource>(sources.data(), 1)))
+        QSKIP("Creating an EGL image from a CPU-backed dma-buf failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed> images =
+            createEglImages(*gl.eglContext, QSpan<const EglImageSource>(sources));
+
+    QVERIFY(!images);
+    QCOMPARE(images.error().image, qsizetype(1));
+    QCOMPARE_NE(images.error().error, EGLError::Success);
+}
+
+void tst_QDmaBufTextureImporter::
+        bindEglImageTextures_roundTripsPixelData_whenImageIsBoundToTexture()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const std::array<EGLAttrib, 13> attribs = rgbaImageAttribs(buffer->dmabufFd.get());
+    const EglImageSource source{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) };
+    q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed> images =
+            createEglImages(*gl.eglContext, QSpan(&source, 1));
+    if (!images)
+        QSKIP("Creating an EGL image from a CPU-backed dma-buf failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    q23::expected<std::vector<GlTextureHandle>, TextureBindFailed> textures = bindEglImageTextures(
+            gl.rhi(), *gl.eglContext, QSpan<const EGLImageHandle>(*images), GL_TEXTURE_2D);
+    if (!textures)
+        QSKIP("Binding an EGL image to a GL texture failed; the driver likely cannot sample "
+              "it as GL_TEXTURE_2D");
+
+    QCOMPARE_EQ(textures->size(), size_t(1));
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    auto readback =
+            readBackPlane(gl.rhi(), quint64((*textures)[0].get()), rgbaSize, QRhiTexture::RGBA8);
+    if (!readback)
+        QFAIL(qPrintable(u"Failed to read back RGBA plane: "_s + readback.error()));
+    QCOMPARE(*readback, buffer->pixels);
+}
+
+void tst_QDmaBufTextureImporter::
+        bindEglImageTextures_createsIndependentTextures_whenSameImagesAreBoundTwice()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const std::array<EGLAttrib, 13> attribs = rgbaImageAttribs(buffer->dmabufFd.get());
+    const EglImageSource source{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) };
+    q23::expected<std::vector<EGLImageHandle>, EglImageCreationFailed> images =
+            createEglImages(*gl.eglContext, QSpan(&source, 1));
+    if (!images)
+        QSKIP("Creating an EGL image from a CPU-backed dma-buf failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    const QSpan<const EGLImageHandle> imageSpan(*images);
+    auto first = bindEglImageTextures(gl.rhi(), *gl.eglContext, imageSpan, GL_TEXTURE_2D);
+    if (!first)
+        QSKIP("Binding an EGL image to a GL texture failed; the driver likely cannot sample "
+              "it as GL_TEXTURE_2D");
+    auto second = bindEglImageTextures(gl.rhi(), *gl.eglContext, imageSpan, GL_TEXTURE_2D);
+    QVERIFY(second);
+
+    QCOMPARE_NE((*first)[0].get(), (*second)[0].get());
+
+    // The images are not consumed by binding, and not owned by the textures.
+    first->clear();
+
+    gl.rhi().makeThreadLocalNativeContextCurrent();
+    auto readback =
+            readBackPlane(gl.rhi(), quint64((*second)[0].get()), rgbaSize, QRhiTexture::RGBA8);
+    if (!readback)
+        QFAIL(qPrintable(u"Failed to read back RGBA plane: "_s + readback.error()));
+    QCOMPARE(*readback, buffer->pixels);
+}
+
+void tst_QDmaBufTextureImporter::
+        createEglImageTextures_returnsTexturesAndImages_whenGivenUdmabufBackedSource()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    GlTestEnvironment gl;
+    if (const QString reason = gl.init(); !reason.isEmpty())
+        QSKIP(qPrintable(reason));
+
+    std::optional<RgbaUdmabuf> buffer = createRgbaUdmabuf(solidRgbaPixels(10, 20, 30));
+    if (!buffer)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    const std::array<EGLAttrib, 13> attribs = rgbaImageAttribs(buffer->dmabufFd.get());
+    const EglImageSource source{ EGL_LINUX_DMA_BUF_EXT, nullptr, QSpan(attribs) };
+
+    q23::expected<EglImageTextures, EglImageImportError> imports =
+            createEglImageTextures(gl.rhi(), *gl.eglContext, QSpan(&source, 1), GL_TEXTURE_2D);
+    if (!imports)
+        QSKIP("Importing a CPU-backed dma-buf as a GL texture failed; the driver/EGL "
+              "implementation on this system likely doesn't support it");
+
+    QCOMPARE_EQ(imports->textures.size(), size_t(1));
+    QCOMPARE_EQ(imports->images.size(), size_t(1));
+    QVERIFY(imports->textures[0].isValid());
+    QVERIFY(imports->images[0].isValid());
 }
 
 int main(int argc, char *argv[])
