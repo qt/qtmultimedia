@@ -55,6 +55,12 @@ qt_internal_extend_target(MultimediaTestLibPrivate CONDITION MACOS
         ${FWCoreAudio}
 )
 
+qt_internal_extend_target(MultimediaTestLibPrivate
+    CONDITION QT_FEATURE_pipewire AND QT_FEATURE_process
+    SOURCES
+        qpipewirenullsink_p.h qpipewirenullsink.cpp
+)
+
 qt_internal_extend_target(MultimediaTestLibPrivate CONDITION WIN32
     SOURCES
         windows/qwindowsd3d11testdevicecontext_p.h windows/qwindowsd3d11testdevicecontext.cpp
