@@ -52,7 +52,11 @@ bool QPipewireAudioSourceStream::start(QIODevice *device)
 {
     createStream(StreamType::Ringbuffer);
 
-    Q_ASSERT(hasStream());
+    if (!hasStream()) {
+        requestStop();
+        return false;
+    }
+
     auto sourceNodeSerial = findSourceNodeSerial();
     if (!sourceNodeSerial) {
         requestStop();
@@ -91,7 +95,11 @@ bool QPipewireAudioSourceStream::start(AudioCallback &&audioCallback)
 {
     createStream(StreamType::Callback);
 
-    Q_ASSERT(hasStream());
+    if (!hasStream()) {
+        requestStop();
+        return false;
+    }
+
     auto sourceNodeSerial = findSourceNodeSerial();
     if (!sourceNodeSerial) {
         requestStop();
@@ -245,6 +253,7 @@ void QPipewireAudioSourceStream::handleDeviceRemoved()
 
     requestStop();
     disconnectQIODeviceConnections();
+    disconnectStream();
     QPlatformAudioSourceStream::handleIOError(std::exchange(m_parent, nullptr));
 }
 
