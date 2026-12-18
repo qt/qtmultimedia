@@ -21,6 +21,7 @@
 #include <QtMultimedia/private/qdmabufallocator_p.h>
 #include <QtMultimedia/private/qdmabufsource_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
+#include <QtMultimedia/private/qdmabufvideobuffer_p.h>
 
 #include <QtCore/qspan.h>
 
@@ -49,7 +50,7 @@ class QLibCameraDmaBufRegistry final
 {
 public:
     using DmaBufLayout = QtMultimediaPrivate::DmaBufLayout;
-    using QDmaBuf = QtMultimediaPrivate::QDmaBuf;
+    using QDmaBufSlot = QtMultimediaPrivate::QDmaBufSlot;
 
     // Returns nullptr when the buffers cannot be shared as DMA-BUFs; frames are then copied.
     static std::shared_ptr<QLibCameraDmaBufRegistry>
@@ -57,7 +58,7 @@ public:
            QSpan<const std::unique_ptr<libcamera::Request>>, libcamera::Stream *,
            const QVideoFrameFormat &, int bytesPerLine);
 
-    std::shared_ptr<QDmaBuf> dmaBufFor(const libcamera::Request *request) const;
+    std::shared_ptr<QDmaBufSlot> dmaBufFor(const libcamera::Request *request) const;
 
     // Plane placement shared by all buffers; nullopt for formats without a zero-copy layout.
     const std::optional<DmaBufLayout> &layout() const { return m_layout; }
@@ -68,7 +69,7 @@ private:
     struct Buffer
     {
         libcamera::Request *request;
-        std::shared_ptr<QDmaBuf> dmaBuf;
+        std::shared_ptr<QDmaBufSlot> dmaBuf;
     };
 
     QLibCameraDmaBufRegistry(std::shared_ptr<libcamera::Camera> camera,

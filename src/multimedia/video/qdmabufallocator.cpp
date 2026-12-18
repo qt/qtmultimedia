@@ -131,7 +131,7 @@ q23::expected<QDmaBufAllocator, QString> QDmaBufAllocator::create()
     return q23::unexpected(u"no DMA-BUF provider (dma-heap or udmabuf) is accessible"_s);
 }
 
-q23::expected<std::shared_ptr<QDmaBuf>, QString> QDmaBufAllocator::allocate(qsizetype size) const
+q23::expected<QDmaBuf, QString> QDmaBufAllocator::allocate(qsizetype size) const
 {
     static const long pageSize = sysconf(_SC_PAGESIZE);
     const qsizetype alignedSize = QtMultimediaPrivate::alignUp(size, size_t(pageSize));
@@ -141,7 +141,7 @@ q23::expected<std::shared_ptr<QDmaBuf>, QString> QDmaBufAllocator::allocate(qsiz
     if (!fd)
         return q23::unexpected(std::move(fd.error()));
 
-    return std::make_shared<QDmaBuf>(std::move(*fd), alignedSize);
+    return QDmaBuf{ std::move(*fd), alignedSize };
 }
 
 } // namespace QtMultimediaPrivate

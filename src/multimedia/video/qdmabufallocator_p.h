@@ -21,6 +21,7 @@
 #include <QtCore/private/quniquehandle_types_p.h>
 
 #include <memory>
+#include <utility>
 
 QT_BEGIN_NAMESPACE
 
@@ -46,7 +47,7 @@ class Q_MULTIMEDIA_EXPORT QDmaBufAllocator
 public:
     static q23::expected<QDmaBufAllocator, QString> create();
 
-    q23::expected<std::shared_ptr<QDmaBuf>, QString> allocate(qsizetype size) const;
+    q23::expected<QDmaBuf, QString> allocate(qsizetype size) const;
 
 private:
     enum class Provider : uint8_t {

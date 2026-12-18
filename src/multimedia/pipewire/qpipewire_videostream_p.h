@@ -51,6 +51,10 @@
 
 QT_BEGIN_NAMESPACE
 
+namespace QtMultimediaPrivate {
+class QDmaBufSlot;
+}
+
 namespace QtPipeWire {
 
 using BufferDataTypes = std::bitset<SPA_DATA_DmaBuf + 1>;
@@ -63,7 +67,7 @@ class NodeDmaBufRegistry;
 struct NodeDmaBuf
 {
     pw_buffer *pwBuffer = nullptr;
-    std::shared_ptr<QtMultimediaPrivate::QDmaBuf> dmaBuf;
+    std::shared_ptr<QtMultimediaPrivate::QDmaBufSlot> dmaBuf;
 };
 #endif
 

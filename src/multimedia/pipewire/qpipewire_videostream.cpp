@@ -178,9 +178,11 @@ class DmaBufBufferRegistry final
 {
 public:
     using QDmaBuf = QtMultimediaPrivate::QDmaBuf;
+    using QDmaBufSlot = QtMultimediaPrivate::QDmaBufSlot;
+    using QDmaBufSlots = QtMultimediaPrivate::QDmaBufSlots;
 
-    DmaBufBufferRegistry(std::vector<std::shared_ptr<QDmaBuf>> buffers, int stride,
-                         QPipeWireInstance &instance, pw_stream *stream)
+    DmaBufBufferRegistry(QDmaBufSlots buffers, int stride, QPipeWireInstance &instance,
+                         pw_stream *stream)
         : CaptureSlotRegistry(buffers.size(), kDmaBufMinFreeBuffers),
           m_buffers(std::move(buffers)),
           m_stride(stride),
@@ -239,11 +241,11 @@ public:
         return reinterpret_cast<std::size_t>(pwBuffer->user_data) - 1;
     }
 
-    std::shared_ptr<QDmaBuf> buffer(std::size_t index) const { return m_buffers[index]; }
+    std::shared_ptr<QDmaBufSlot> buffer(std::size_t index) const { return m_buffers[index]; }
     int stride() const { return m_stride; }
 
 private:
-    const std::vector<std::shared_ptr<QDmaBuf>> m_buffers;
+    const QDmaBufSlots m_buffers;
 #  ifndef QT_NO_DEBUG
     mutable std::array<std::atomic<bool>, kDmaBufBufferCount> m_leased{};
 #  endif
@@ -294,7 +296,7 @@ private:
 template <typename Registry>
 std::unique_ptr<QAbstractVideoBuffer>
 wrapDmaBufFrame(Registry &registry, typename Registry::SlotType slot,
-                const std::shared_ptr<QtMultimediaPrivate::QDmaBuf> &buf, int stride,
+                const std::shared_ptr<QtMultimediaPrivate::QDmaBufSlot> &buf, int stride,
                 const QVideoFrameFormat &frameFormat)
 {
     using namespace QtMultimediaPrivate;
@@ -323,7 +325,8 @@ wrapDmaBufFrame(Registry &registry, typename Registry::SlotType slot,
     return Buffer::wrapOrMaterialize(registry, std::move(slot), DmaBufSource(buf, *layout),
                                      frameFormat,
                                      // QDmaBufVideoBuffer args:
-                                     frameFormat, planeSpan, buf);
+                                     frameFormat, planeSpan, buf, DmaBufImportMode::PerPlane,
+                                     qIsDmaBufImageCacheEnabled() ? buf : nullptr);
 }
 
 namespace {
@@ -769,14 +772,14 @@ void QPipeWireVideoStream::allocateDmaBufBuffers(QSize size,
     const int stride = desc->strideForWidth(size.width());
     const qsizetype bufferSize = desc->bytesForSize(size);
 
-    std::vector<std::shared_ptr<QtMultimediaPrivate::QDmaBuf>> buffers;
+    QtMultimediaPrivate::QDmaBufSlots buffers;
     for (std::size_t index = 0; index < kDmaBufBufferCount; ++index) {
         auto buf = m_dmaBufAllocator->allocate(bufferSize);
         if (!buf) {
             qCWarning(lcPipewireCameraStream) << "cannot allocate DMA-BUF:" << buf.error();
             break;
         }
-        buffers.push_back(std::move(*buf));
+        buffers.push_back(std::make_shared<QtMultimediaPrivate::QDmaBufSlot>(std::move(*buf)));
     }
     if (buffers.size() != kDmaBufBufferCount) {
         Q_EMIT errorOccurred(u"The PipeWire camera stream could not allocate DMA-BUF buffers"_s);
@@ -826,7 +829,8 @@ void QPipeWireVideoStream::addNodeDmaBuf(pw_buffer *buffer)
 
     m_nodeDmaBufs.push_back(NodeDmaBuf{
             buffer,
-            std::make_shared<QtMultimediaPrivate::QDmaBuf>(std::move(fd), qsizetype(data.maxsize)),
+            std::make_shared<QtMultimediaPrivate::QDmaBufSlot>(
+                    QtMultimediaPrivate::QDmaBuf{ std::move(fd), qsizetype(data.maxsize) }),
     });
     invalidateNodeDmaBufRegistry(m_nodeRegistry);
 }
@@ -850,7 +854,7 @@ bool QPipeWireVideoStream::emitDmaBufFrame(pw_buffer *pwBuffer,
     using namespace QtMultimediaPrivate;
 
     const std::size_t index = DmaBufBufferRegistry::bufferIndex(pwBuffer);
-    const std::shared_ptr<QDmaBuf> buf = m_bufferRegistry->buffer(index);
+    const std::shared_ptr<QDmaBufSlot> buf = m_bufferRegistry->buffer(index);
     m_bufferRegistry->markLeased(index);
 
     const spa_chunk &chunk = *pwBuffer->buffer->datas[0].chunk;

@@ -18,6 +18,7 @@
 #include <QtMultimedia/private/qeglimagetextureimporter_p.h>
 #include <QtMultimedia/private/qhwvideobuffer_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
+#include <QtMultimedia/private/qnativebufferimagecache_p.h>
 #include <QtMultimedia/private/qtextureimportfailure_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 
@@ -44,6 +45,8 @@ struct DmaBufEglImages
     QVideoFrameFormat::PixelFormat texturePixelFormat = QVideoFrameFormat::Format_Invalid;
     GLenum glTarget = GL_TEXTURE_2D;
 };
+
+using DmaBufEglImagesHolder = QNativeBufferImageHolder<DmaBufEglImages>;
 
 Q_MULTIMEDIA_EXPORT q23::expected<DmaBufEglImages, FailureSeverity>
 importDmaBufEglImages(QRhi &rhi, const EglImageContext &eglContext, QSpan<const DmaBufPlane> planes,
