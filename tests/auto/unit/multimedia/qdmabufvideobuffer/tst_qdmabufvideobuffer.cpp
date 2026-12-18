@@ -18,6 +18,12 @@
 #include <QtCore/qspan.h>
 #include <QtCore/private/quniquehandle_types_p.h>
 
+#include <memory>
+#include <optional>
+#include <thread>
+
+#include <unistd.h>
+
 // NOLINTBEGIN(readability-convert-member-functions-to-static)
 
 using namespace QtMultimediaPrivate;
@@ -77,6 +83,100 @@ Nv12UdmabufBacking createNv12UdmabufBacking()
     return backing;
 }
 
+QByteArray solidColorPixels(char r, char g, char b)
+{
+    QByteArray pixels(stride * height, '\0');
+    for (int i = 0; i < width * height; ++i) {
+        char *p = pixels.data() + i * bytesPerPixel;
+        p[0] = r;
+        p[1] = g;
+        p[2] = b;
+        p[3] = char(255);
+    }
+    return pixels;
+}
+
+struct RgbaUdmabuf
+{
+    QUniqueFileDescriptorHandle memfd;
+    std::shared_ptr<QDmaBufSlot> slot;
+
+    DmaBufPlane plane() const
+    {
+        const QSpan<const DRMFormat> drmFormats =
+                dmaBufFourccFromPixelFormat(QVideoFrameFormat::Format_RGBA8888);
+        Q_ASSERT(!drmFormats.empty());
+        return { slot->fd(), 0, quint32(stride), drmFormats[0] };
+    }
+
+    std::unique_ptr<QDmaBufVideoBuffer> frame() const
+    {
+        const DmaBufPlane framePlane = plane();
+        return std::make_unique<QDmaBufVideoBuffer>(QVideoFrameFormat::Format_RGBA8888,
+                                                    QSize(width, height), QSpan(&framePlane, 1),
+                                                    slot, DmaBufImportMode::PerPlane, slot);
+    }
+};
+
+std::optional<RgbaUdmabuf> createRgbaUdmabuf(const QByteArray &pixels)
+{
+    const quint64 bufferSize = udmabufPageAlignedSize(pixels.size());
+
+    RgbaUdmabuf result;
+    result.memfd = createUdmabufTestMemfd(pixels, bufferSize, "tst_qdmabufvideobuffer");
+    if (!result.memfd)
+        return std::nullopt;
+    QUniqueFileDescriptorHandle dmabufFd = createUdmabufFd(result.memfd, bufferSize);
+    if (!dmabufFd)
+        return std::nullopt;
+    result.slot =
+            std::make_shared<QDmaBufSlot>(QDmaBuf{ std::move(dmabufFd), qsizetype(bufferSize) });
+    return result;
+}
+
+struct OffscreenRhi
+{
+    // the QRhi must be destroyed before the QOffscreenSurface it was built from.
+    std::unique_ptr<QOffscreenSurface> fallbackSurface;
+    std::unique_ptr<QRhi> rhi;
+};
+
+std::optional<OffscreenRhi> createOffscreenRhi()
+{
+    QRhiGles2InitParams glParams;
+    glParams.format = QSurfaceFormat::defaultFormat();
+    OffscreenRhi result;
+    result.fallbackSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+    glParams.fallbackSurface = result.fallbackSurface.get();
+    result.rhi.reset(QRhi::create(QRhi::OpenGLES2, &glParams));
+    if (!result.rhi)
+        return std::nullopt;
+    return result;
+}
+
+QByteArray readBackRgba(QRhi &rhi, QRhiTexture &rhiTexture)
+{
+    rhi.makeThreadLocalNativeContextCurrent();
+    QOpenGLFunctions gl(QOpenGLContext::currentContext());
+
+    const auto texture = static_cast<GLuint>(rhiTexture.nativeTexture().object);
+
+    GLuint fbo = 0;
+    gl.glGenFramebuffers(1, &fbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+
+    QByteArray readback;
+    if (gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        readback.resize(stride * height);
+        gl.glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, readback.data());
+    }
+
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl.glDeleteFramebuffers(1, &fbo);
+    return readback;
+}
+
 } // namespace
 
 class tst_QDmaBufVideoBuffer : public QObject
@@ -90,6 +190,13 @@ private slots:
     void map_roundTripsPixelData_whenGivenUdmabufBackedNV12Planes();
     void mapTextures_exposesBothHandles_whenGivenUdmabufBackedNV12Planes();
     void mapTextures_exposesSingleHandle_whenGivenUdmabufBackedNV12PlanesSingleImage();
+
+    void mapTextures_reusesSlotImage_whenFramesShareSlot();
+    void mapTextures_importsSeparately_whenSlotsDiffer();
+    void mapTextures_sharesSlotImage_acrossRhisOfSameBackend();
+    void mapTextures_seesUpdatedContents_whenReusingSlotImage();
+    void mapTextures_keepsSlotAlive_whileTexturesAreHeld();
+    void slot_canBeReleasedOnAnotherThread();
 };
 
 void tst_QDmaBufVideoBuffer::map_roundTripsPixelData_whenGivenUdmabufBackedPlane()
@@ -367,6 +474,207 @@ void tst_QDmaBufVideoBuffer::
     QVERIFY(textures);
     QVERIFY(textures->texture(0));
     QVERIFY(!textures->texture(1));
+}
+
+void tst_QDmaBufVideoBuffer::mapTextures_reusesSlotImage_whenFramesShareSlot()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    std::optional<RgbaUdmabuf> dmaBuf = createRgbaUdmabuf(solidColorPixels());
+    if (!dmaBuf)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    std::optional<OffscreenRhi> offscreen = createOffscreenRhi();
+    if (!offscreen)
+        QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
+    QRhi &rhi = *offscreen->rhi;
+
+    auto firstFrame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr first = firstFrame->mapTextures(rhi);
+    if (!first)
+        QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+
+    const DmaBufEglImagesHolder *cachedImage = dmaBuf->slot->find<DmaBufEglImagesHolder>(rhi);
+    QVERIFY(cachedImage);
+
+    auto secondFrame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr second = secondFrame->mapTextures(rhi);
+    QVERIFY(second);
+    QVERIFY(dmaBuf->slot->find(rhi) == cachedImage);
+
+    QVERIFY(first->texture(0));
+    QVERIFY(second->texture(0));
+    QVERIFY(second->texture(0) != first->texture(0));
+    QCOMPARE(readBackRgba(rhi, *second->texture(0)), solidColorPixels());
+
+    const DmaBufPlane plane = dmaBuf->plane();
+    QDmaBufVideoBuffer uncachedFrame(QVideoFrameFormat::Format_RGBA8888, QSize(width, height),
+                                     QSpan(&plane, 1), dmaBuf->slot);
+    QVideoFrameTexturesUPtr uncached = uncachedFrame.mapTextures(rhi);
+    QVERIFY(uncached);
+    QCOMPARE(readBackRgba(rhi, *uncached->texture(0)), solidColorPixels());
+    QVERIFY(dmaBuf->slot->find(rhi) == cachedImage);
+}
+
+void tst_QDmaBufVideoBuffer::mapTextures_importsSeparately_whenSlotsDiffer()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    std::optional<RgbaUdmabuf> firstDmaBuf = createRgbaUdmabuf(solidColorPixels(10, 20, 30));
+    std::optional<RgbaUdmabuf> secondDmaBuf = createRgbaUdmabuf(solidColorPixels(40, 50, 60));
+    if (!firstDmaBuf || !secondDmaBuf)
+        QSKIP("Could not create udmabuf-backed test buffers");
+
+    std::optional<OffscreenRhi> offscreen = createOffscreenRhi();
+    if (!offscreen)
+        QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
+    QRhi &rhi = *offscreen->rhi;
+
+    auto firstFrame = firstDmaBuf->frame();
+    auto secondFrame = secondDmaBuf->frame();
+
+    QVideoFrameTexturesUPtr first = firstFrame->mapTextures(rhi);
+    if (!first)
+        QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+    QVideoFrameTexturesUPtr second = secondFrame->mapTextures(rhi);
+    QVERIFY(second);
+
+    const QNativeBufferImage *firstImage = firstDmaBuf->slot->find(rhi);
+    const QNativeBufferImage *secondImage = secondDmaBuf->slot->find(rhi);
+    QVERIFY(firstImage);
+    QVERIFY(secondImage);
+    QVERIFY(firstImage != secondImage);
+    QCOMPARE(readBackRgba(rhi, *first->texture(0)), solidColorPixels(10, 20, 30));
+    QCOMPARE(readBackRgba(rhi, *second->texture(0)), solidColorPixels(40, 50, 60));
+}
+
+void tst_QDmaBufVideoBuffer::mapTextures_sharesSlotImage_acrossRhisOfSameBackend()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    std::optional<RgbaUdmabuf> dmaBuf = createRgbaUdmabuf(solidColorPixels());
+    if (!dmaBuf)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    std::optional<OffscreenRhi> firstOffscreen = createOffscreenRhi();
+    std::optional<OffscreenRhi> secondOffscreen = createOffscreenRhi();
+    if (!firstOffscreen || !secondOffscreen)
+        QSKIP("Could not create OpenGL ES2 QRhi backends on this system");
+    QRhi &firstRhi = *firstOffscreen->rhi;
+    QRhi &secondRhi = *secondOffscreen->rhi;
+
+    auto firstFrame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr first = firstFrame->mapTextures(firstRhi);
+    if (!first)
+        QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+    const QNativeBufferImage *cachedImage = dmaBuf->slot->find(firstRhi);
+    QVERIFY(cachedImage);
+
+    auto secondFrame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr second = secondFrame->mapTextures(secondRhi);
+    QVERIFY(second);
+    QVERIFY(dmaBuf->slot->find(secondRhi) == cachedImage);
+
+    QCOMPARE(readBackRgba(firstRhi, *first->texture(0)), solidColorPixels());
+    QCOMPARE(readBackRgba(secondRhi, *second->texture(0)), solidColorPixels());
+}
+
+void tst_QDmaBufVideoBuffer::mapTextures_seesUpdatedContents_whenReusingSlotImage()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    const QByteArray firstPixels = solidColorPixels(10, 20, 30);
+    const QByteArray secondPixels = solidColorPixels(40, 50, 60);
+
+    std::optional<RgbaUdmabuf> dmaBuf = createRgbaUdmabuf(firstPixels);
+    if (!dmaBuf)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    std::optional<OffscreenRhi> offscreen = createOffscreenRhi();
+    if (!offscreen)
+        QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
+    QRhi &rhi = *offscreen->rhi;
+
+    {
+        auto frame = dmaBuf->frame();
+        QVideoFrameTexturesUPtr textures = frame->mapTextures(rhi);
+        if (!textures)
+            QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+        QCOMPARE(readBackRgba(rhi, *textures->texture(0)), firstPixels);
+    }
+
+    // A capture device writes the next frame into the same buffer.
+    QCOMPARE_EQ(
+            ::pwrite(dmaBuf->memfd.get(), secondPixels.constData(), size_t(secondPixels.size()), 0),
+            ssize_t(secondPixels.size()));
+
+    auto frame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr textures = frame->mapTextures(rhi);
+    QVERIFY(textures);
+    QCOMPARE(readBackRgba(rhi, *textures->texture(0)), secondPixels);
+}
+
+void tst_QDmaBufVideoBuffer::mapTextures_keepsSlotAlive_whileTexturesAreHeld()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    const QByteArray pixels = solidColorPixels();
+    std::optional<RgbaUdmabuf> dmaBuf = createRgbaUdmabuf(pixels);
+    if (!dmaBuf)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    std::optional<OffscreenRhi> offscreen = createOffscreenRhi();
+    if (!offscreen)
+        QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
+    QRhi &rhi = *offscreen->rhi;
+
+    std::weak_ptr<QDmaBufSlot> weakSlot = dmaBuf->slot;
+    auto frame = dmaBuf->frame();
+    QVideoFrameTexturesUPtr textures = frame->mapTextures(rhi);
+    if (!textures)
+        QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+
+    frame.reset();
+    dmaBuf->slot.reset();
+    QVERIFY(!weakSlot.expired());
+    QCOMPARE(readBackRgba(rhi, *textures->texture(0)), pixels);
+
+    textures.reset();
+    QVERIFY(weakSlot.expired());
+}
+
+void tst_QDmaBufVideoBuffer::slot_canBeReleasedOnAnotherThread()
+{
+    if (!canUseUdmabuf())
+        QSKIP("/dev/udmabuf is not accessible on this system");
+
+    std::optional<RgbaUdmabuf> dmaBuf = createRgbaUdmabuf(solidColorPixels());
+    if (!dmaBuf)
+        QSKIP("Could not create a udmabuf-backed test buffer");
+
+    std::optional<OffscreenRhi> offscreen = createOffscreenRhi();
+    if (!offscreen)
+        QSKIP("Could not create an OpenGL ES2 QRhi backend on this system");
+    QRhi &rhi = *offscreen->rhi;
+
+    std::weak_ptr<QDmaBufSlot> weakSlot = dmaBuf->slot;
+    {
+        auto frame = dmaBuf->frame();
+        QVideoFrameTexturesUPtr textures = frame->mapTextures(rhi);
+        if (!textures)
+            QSKIP("Importing a CPU-backed dma-buf as a GL texture failed on this system");
+    }
+    QVERIFY(dmaBuf->slot->find(rhi));
+
+    std::thread releaser([slot = std::move(dmaBuf->slot)]() mutable { slot.reset(); });
+    releaser.join();
+
+    QVERIFY(weakSlot.expired());
 }
 
 int main(int argc, char *argv[])

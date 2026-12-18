@@ -58,17 +58,24 @@ q23::expected<DmaBufPlane, std::error_code> planeWithDupedFd(DmaBufPlane plane)
 
 QDmaBufVideoBuffer::QDmaBufVideoBuffer(const QVideoFrameFormat &format,
                                        QSpan<const DmaBufPlane> planes,
-                                       std::shared_ptr<void> keepAlive, DmaBufImportMode importMode)
+                                       std::shared_ptr<void> keepAlive, DmaBufImportMode importMode,
+                                       std::shared_ptr<QNativeBufferImageCache> imageCache)
     : QDmaBufVideoBuffer{
-          format.pixelFormat(), format.frameSize(), planes, std::move(keepAlive), importMode,
+          format.pixelFormat(), format.frameSize(), planes,
+          std::move(keepAlive), importMode,         std::move(imageCache),
       }
 {
 }
 
 QDmaBufVideoBuffer::QDmaBufVideoBuffer(QVideoFrameFormat::PixelFormat format, QSize size,
                                        QSpan<const DmaBufPlane> planes,
-                                       std::shared_ptr<void> keepAlive, DmaBufImportMode importMode)
-    : m_format(format), m_size(size), m_keepAlive(std::move(keepAlive)), m_importMode(importMode)
+                                       std::shared_ptr<void> keepAlive, DmaBufImportMode importMode,
+                                       std::shared_ptr<QNativeBufferImageCache> imageCache)
+    : m_format(format),
+      m_size(size),
+      m_keepAlive(std::move(keepAlive)),
+      m_importMode(importMode),
+      m_imageCache(std::move(imageCache))
 {
     Q_ASSERT(!planes.empty() && planes.size() <= 4);
 
@@ -115,14 +122,39 @@ QVideoFrameTexturesUPtr QDmaBufVideoBuffer::mapTextures(QRhi &rhi)
         return {};
     }
 
-    auto handles = importDmaBufTextures(rhi, eglContext, m_planes, m_format, m_size, m_keepAlive,
-                                        m_importMode);
-    if (!handles) {
-        if (handles.error() == FailureSeverity::unrecoverable) {
+    const auto handleFailure = [&](FailureSeverity severity) {
+        if (severity == FailureSeverity::unrecoverable) {
             qCWarning(qLcDmaBufVideoBuffer)
                     << "Unrecoverable EGL import failure, disabling texture import for this buffer";
             eglContext.invalidate();
         }
+    };
+
+    q23::expected<QVideoFrameTexturesHandlesUPtr, FailureSeverity> handles;
+    if (m_imageCache) {
+        QNativeBufferImage *image =
+                m_imageCache->getOrCreate(rhi, [&]() -> std::unique_ptr<QNativeBufferImage> {
+                    auto images = importDmaBufEglImages(rhi, eglContext, m_planes, m_format, m_size,
+                                                        m_importMode);
+                    if (!images) {
+                        handleFailure(images.error());
+                        return nullptr;
+                    }
+                    return std::make_unique<DmaBufEglImagesHolder>(std::move(*images));
+                });
+        if (!image)
+            return {};
+
+        Q_ASSERT(dynamic_cast<DmaBufEglImagesHolder *>(image));
+        const DmaBufEglImages &images = static_cast<DmaBufEglImagesHolder *>(image)->value;
+        handles = importDmaBufTextures(rhi, eglContext, images, m_keepAlive);
+    } else {
+        handles = importDmaBufTextures(rhi, eglContext, m_planes, m_format, m_size, m_keepAlive,
+                                       m_importMode);
+    }
+
+    if (!handles) {
+        handleFailure(handles.error());
         return {};
     }
 

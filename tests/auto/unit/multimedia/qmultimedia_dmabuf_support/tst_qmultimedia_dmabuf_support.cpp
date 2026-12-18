@@ -74,7 +74,7 @@ void tst_QMultimediaDmaBufSupport::copiesRange()
     if (!bufferResult)
         QSKIP(qPrintable(bufferResult.error()));
 
-    const std::shared_ptr<QDmaBuf> buffer = *bufferResult;
+    const auto buffer = std::make_shared<QDmaBuf>(std::move(*bufferResult));
     QCOMPARE_GE(size_t(buffer->size()), requestedSize);
 
     const QByteArray pattern = writePattern(*buffer);
@@ -95,7 +95,7 @@ void tst_QMultimediaDmaBufSupport::explicitBufferSizeMatchesFdSize()
     if (!bufferResult)
         QSKIP(qPrintable(bufferResult.error()));
 
-    const std::shared_ptr<QDmaBuf> buffer = *bufferResult;
+    const auto buffer = std::make_shared<QDmaBuf>(std::move(*bufferResult));
     const size_t bufferSize = size_t(buffer->size());
 
     const auto fromFd = copyDmaBufData(buffer->fd(), off_t(13), bufferSize - 13);
@@ -117,7 +117,7 @@ void tst_QMultimediaDmaBufSupport::rejectsOutOfRangeReads()
     if (!bufferResult)
         QSKIP(qPrintable(bufferResult.error()));
 
-    const std::shared_ptr<QDmaBuf> buffer = *bufferResult;
+    const auto buffer = std::make_shared<QDmaBuf>(std::move(*bufferResult));
     const size_t bufferSize = size_t(buffer->size());
 
     QCOMPARE_EQ(copyDmaBufData(buffer->fd(), off_t(bufferSize - 10), 20).has_value(), false);
@@ -135,7 +135,7 @@ void tst_QMultimediaDmaBufSupport::copiesEmptyRange()
     if (!bufferResult)
         QSKIP(qPrintable(bufferResult.error()));
 
-    const auto data = copyDmaBufData((*bufferResult)->fd(), off_t(0), size_t(0));
+    const auto data = copyDmaBufData(bufferResult->fd(), off_t(0), size_t(0));
     QVERIFY(data.has_value());
     QCOMPARE_EQ(data->size(), qsizetype(0));
 }

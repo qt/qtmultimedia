@@ -54,11 +54,11 @@ void tst_QDmaBufAllocator::allocateAndAccess()
     auto buf = allocator->allocate(requested);
     QCOMPARE(buf.has_value(), true);
 
-    QCOMPARE_GE((*buf)->size(), requested);
-    QCOMPARE_EQ((*buf)->size() % sysconf(_SC_PAGESIZE), 0);
-    QCOMPARE_GE((*buf)->fd(), 0);
+    QCOMPARE_GE(buf->size(), requested);
+    QCOMPARE_EQ(buf->size() % sysconf(_SC_PAGESIZE), 0);
+    QCOMPARE_GE(buf->fd(), 0);
 
-    checkBufferIsReadWrite(**buf);
+    checkBufferIsReadWrite(*buf);
 }
 
 void tst_QDmaBufAllocator::bufferOutlivesAllocator()
@@ -71,7 +71,7 @@ void tst_QDmaBufAllocator::bufferOutlivesAllocator()
 
         auto result = allocator->allocate(4096);
         QCOMPARE(result.has_value(), true);
-        buf = *result;
+        buf = std::make_shared<QDmaBuf>(std::move(*result));
     }
 
     checkBufferIsReadWrite(*buf);

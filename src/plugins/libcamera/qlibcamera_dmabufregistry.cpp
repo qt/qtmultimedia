@@ -34,11 +34,12 @@ namespace {
 
 using QtMultimediaPrivate::DmaBufLayout;
 using QtMultimediaPrivate::QDmaBuf;
+using QtMultimediaPrivate::QDmaBufSlot;
 
 constexpr std::size_t kMinFreeBuffers = 2;
 
 // Duplicates the fd that all planes share, sized to cover every plane.
-q23::expected<std::shared_ptr<QDmaBuf>, QString>
+q23::expected<std::shared_ptr<QDmaBufSlot>, QString>
 dmaBufForPlanes(Span<const FrameBuffer::Plane> planes)
 {
     if (planes.empty())
@@ -61,7 +62,8 @@ dmaBufForPlanes(Span<const FrameBuffer::Plane> planes)
                 u"Cannot duplicate capture buffer fd: %1"_s.arg(QSystemError::stdString(errno)));
     }
 
-    return std::make_shared<QDmaBuf>(QUniqueFileDescriptorHandle{ dup.release() }, size);
+    return std::make_shared<QDmaBufSlot>(
+            QDmaBuf{ QUniqueFileDescriptorHandle{ dup.release() }, size });
 }
 
 // The planes must sit exactly where the layout places them.
@@ -103,7 +105,7 @@ QLibCameraDmaBufRegistry::create(std::shared_ptr<Camera> camera,
         }
 
         const Span<const FrameBuffer::Plane> planes = frameBuffer->planes();
-        q23::expected<std::shared_ptr<QDmaBuf>, QString> dmaBuf = dmaBufForPlanes(planes);
+        q23::expected<std::shared_ptr<QDmaBufSlot>, QString> dmaBuf = dmaBufForPlanes(planes);
         if (!dmaBuf) {
             qCDebug(lcLibCamera) << "Capture buffer cannot be shared as a DMA-BUF:"
                                  << dmaBuf.error();
@@ -138,7 +140,7 @@ QLibCameraDmaBufRegistry::QLibCameraDmaBufRegistry(
 {
 }
 
-std::shared_ptr<QDmaBuf> QLibCameraDmaBufRegistry::dmaBufFor(const Request *request) const
+std::shared_ptr<QDmaBufSlot> QLibCameraDmaBufRegistry::dmaBufFor(const Request *request) const
 {
     namespace ranges = QtMultimediaPrivate::ranges;
 

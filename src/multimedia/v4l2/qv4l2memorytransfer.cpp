@@ -281,9 +281,10 @@ class DmaBufRegistry final
 {
 public:
     using QDmaBuf = QtMultimediaPrivate::QDmaBuf;
+    using QDmaBufSlot = QtMultimediaPrivate::QDmaBufSlot;
+    using QDmaBufSlots = QtMultimediaPrivate::QDmaBufSlots;
 
-    DmaBufRegistry(QV4L2FileDescriptorPtr fileDescriptor,
-                   std::vector<std::shared_ptr<QDmaBuf>> buffers)
+    DmaBufRegistry(QV4L2FileDescriptorPtr fileDescriptor, QDmaBufSlots buffers)
         : CaptureSlotRegistry(buffers.size(), kDmaBufMinFreeBuffers),
           m_fileDescriptor(std::move(fileDescriptor)),
           m_buffers(std::move(buffers))
@@ -315,18 +316,19 @@ public:
             qCWarning(qLcV4L2MemoryTransfer) << "Cannot add buffer:" << result.error();
     }
 
-    std::shared_ptr<QDmaBuf> buffer(quint32 index) const { return m_buffers[index]; }
+    std::shared_ptr<QDmaBufSlot> buffer(quint32 index) const { return m_buffers[index]; }
     quint32 buffersCount() const { return quint32(m_buffers.size()); }
 
 private:
     const QV4L2FileDescriptorPtr m_fileDescriptor;
-    const std::vector<std::shared_ptr<QDmaBuf>> m_buffers;
+    const QDmaBufSlots m_buffers;
 };
 
 class DmaBufMemoryTransfer final : public QV4L2MemoryTransfer
 {
 public:
-    using QDmaBuf = QtMultimediaPrivate::QDmaBuf;
+    using QDmaBufSlot = QtMultimediaPrivate::QDmaBufSlot;
+    using QDmaBufSlots = QtMultimediaPrivate::QDmaBufSlots;
     using QDmaBufAllocator = QtMultimediaPrivate::QDmaBufAllocator;
 
     static q23::expected<QV4L2MemoryTransferUPtr, std::error_code>
@@ -349,7 +351,7 @@ public:
             return q23::unexpected(requestResult.error());
         }
 
-        std::vector<std::shared_ptr<QDmaBuf>> buffers;
+        QDmaBufSlots buffers;
 
         for (quint32 index = 0; index < quint32(*requestResult); ++index) {
             auto buf = allocator->allocate(imageSize);
@@ -358,7 +360,7 @@ public:
                 fileDescriptor->releaseAllBuffers(V4L2_MEMORY_DMABUF);
                 return q23::unexpected(std::make_error_code(std::errc::not_enough_memory));
             }
-            buffers.push_back(std::move(*buf));
+            buffers.push_back(std::make_shared<QDmaBufSlot>(std::move(*buf)));
         }
 
         std::optional<DmaBufLayout> layout = dmaBufLayoutForFormat(
@@ -394,7 +396,7 @@ public:
             return q23::unexpected(dequeueResult.error());
 
         const quint32 index = v4l2Buffer.index;
-        std::shared_ptr<QDmaBuf> buf = m_registry->buffer(index);
+        std::shared_ptr<QDmaBufSlot> buf = m_registry->buffer(index);
 
         std::unique_ptr<QAbstractVideoBuffer> videoBuffer;
         if (m_layout) {
@@ -415,10 +417,11 @@ public:
             using Buffer = QtMultimediaPrivate::MaterializingVideoBuffer<
                     DmaBufSource, DmaBufRegistry, QtMultimediaPrivate::QDmaBufVideoBuffer>;
 
-            videoBuffer = Buffer::wrapOrMaterialize(*m_registry, index,
-                                                    DmaBufSource(buf, *m_layout), m_format,
-                                                    // QDmaBufVideoBuffer args:
-                                                    m_format, planeSpan, buf);
+            videoBuffer = Buffer::wrapOrMaterialize(
+                    *m_registry, index, DmaBufSource(buf, *m_layout), m_format,
+                    // QDmaBufVideoBuffer args:
+                    m_format, planeSpan, buf, DmaBufImportMode::PerPlane,
+                    qIsDmaBufImageCacheEnabled() ? buf : nullptr);
         } else {
             // no zero-copy format: wrap the DMA-BUF into a plain MaterializingVideoBuffer without
             // zero-copy machinery

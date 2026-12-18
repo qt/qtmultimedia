@@ -16,8 +16,10 @@
 
 
 #include <QtMultimedia/qvideoframeformat.h>
+#include <QtMultimedia/private/qdmabufallocator_p.h>
 #include <QtMultimedia/private/qhwvideobuffer_p.h>
 #include <QtMultimedia/private/qmultimedia_drm_support_p.h>
+#include <QtMultimedia/private/qnativebufferimagecache_p.h>
 #include <QtMultimedia/private/qtmultimediaglobal_p.h>
 #include <QtCore/qsize.h>
 #include <QtCore/qspan.h>
@@ -25,6 +27,7 @@
 #include <QtCore/private/quniquehandle_types_p.h>
 
 #include <memory>
+#include <vector>
 
 static_assert(QT_CONFIG(linux_dmabuf));
 
@@ -34,15 +37,27 @@ class QRhi;
 
 namespace QtMultimediaPrivate {
 
+using DmaBufPlanes = QVarLengthArray<DmaBufPlane, 4>;
+
+class QDmaBufSlot final : public QDmaBuf, public QNativeBufferImageCache
+{
+public:
+    explicit QDmaBufSlot(QDmaBuf buffer) : QDmaBuf(std::move(buffer)) { }
+};
+
+using QDmaBufSlots = std::vector<std::shared_ptr<QDmaBufSlot>>;
+
 class Q_MULTIMEDIA_EXPORT QDmaBufVideoBuffer : public QHwVideoBuffer
 {
 public:
     QDmaBufVideoBuffer(const QVideoFrameFormat &format, QSpan<const DmaBufPlane> planes,
                        std::shared_ptr<void> keepAlive = {},
-                       DmaBufImportMode importMode = DmaBufImportMode::PerPlane);
+                       DmaBufImportMode importMode = DmaBufImportMode::PerPlane,
+                       std::shared_ptr<QNativeBufferImageCache> imageCache = {});
     QDmaBufVideoBuffer(QVideoFrameFormat::PixelFormat format, QSize size,
                        QSpan<const DmaBufPlane> planes, std::shared_ptr<void> keepAlive = {},
-                       DmaBufImportMode importMode = DmaBufImportMode::PerPlane);
+                       DmaBufImportMode importMode = DmaBufImportMode::PerPlane,
+                       std::shared_ptr<QNativeBufferImageCache> imageCache = {});
     ~QDmaBufVideoBuffer() override;
 
     bool isDmaBuf() const override { return true; }
@@ -59,10 +74,11 @@ public:
 private:
     const QVideoFrameFormat::PixelFormat m_format;
     const QSize m_size;
-    QVarLengthArray<DmaBufPlane, 4> m_planes; // later: std::inplace_vector
+    DmaBufPlanes m_planes; // later: std::inplace_vector
 
     const std::shared_ptr<void> m_keepAlive;
     const DmaBufImportMode m_importMode;
+    const std::shared_ptr<QNativeBufferImageCache> m_imageCache;
 
     QVideoFrame::MapMode m_mapMode = QVideoFrame::NotMapped;
     struct MappedRegion

@@ -82,7 +82,7 @@ q23::expected<QVideoFrame, QString> createZeroCopyFrame(QLibCameraDmaBufRegistry
 {
     using namespace QtMultimediaPrivate;
 
-    std::shared_ptr<QDmaBuf> dmaBuf = registry.dmaBufFor(request);
+    std::shared_ptr<QDmaBufSlot> dmaBuf = registry.dmaBufFor(request);
     if (!dmaBuf) {
         registry.recycleSlot(request);
         return q23::unexpected(u"Completed request does not belong to the capture registry"_s);
@@ -110,7 +110,8 @@ q23::expected<QVideoFrame, QString> createZeroCopyFrame(QLibCameraDmaBufRegistry
         videoBuffer =
                 Buffer::wrapOrMaterialize(registry, request, DmaBufSource(dmaBuf, *layout), format,
                                           // QDmaBufVideoBuffer args:
-                                          format, planeSpan, dmaBuf);
+                                          format, planeSpan, dmaBuf, DmaBufImportMode::PerPlane,
+                                          qIsDmaBufImageCacheEnabled() ? dmaBuf : nullptr);
     } else {
         // Formats without a zero-copy layout (e.g. JPEG) hold only the bytes the driver used.
         const auto metadataPlanes = buffer.metadata().planes();
