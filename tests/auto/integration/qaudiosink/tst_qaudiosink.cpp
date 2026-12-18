@@ -23,15 +23,15 @@
 #include <QtMultimedia/private/qaudiosystem_p.h>
 #include <QtMultimedia/private/qplatformaudiodevices_p.h>
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
-#include <QtCore/qchronotimer.h>
-#if QT_CONFIG(process)
-#  include <QtCore/qprocess.h>
+#include <QtMultimedia/private/qtmultimediaglobal_p.h>
+#if QT_CONFIG(process) && QT_CONFIG(pipewire)
+#  include <QtMultimediaTestLib/private/qpipewirenullsink_p.h>
 #endif
+#include <QtCore/qchronotimer.h>
 #include <QtCore/qscopeguard.h>
 #include <QtCore/qsemaphore.h>
 #include <QtCore/qstandardpaths.h>
 #include <QtCore/qtemporarydir.h>
-#include <QtCore/quuid.h>
 
 #include <atomic>
 #include <memory>
@@ -101,23 +101,6 @@ static bool isQnxSndBackend()
 {
     return QPlatformMediaIntegration::audioBackendName() == "QNX-snd";
 }
-
-#if QT_CONFIG(process)
-// Runs "pactl", returning trimmed stdout on success or std::nullopt on any failure.
-static std::optional<QByteArray> runPactl(const QStringList &arguments)
-{
-    static const QString pactl = QStandardPaths::findExecutable(u"pactl"_s);
-    if (pactl.isEmpty())
-        return std::nullopt;
-
-    QProcess process;
-    process.start(pactl, arguments);
-    if (!process.waitForFinished(std::chrono::milliseconds(5s).count()) || process.exitCode() != 0)
-        return std::nullopt;
-
-    return process.readAllStandardOutput().trimmed();
-}
-#endif // QT_CONFIG(process)
 
 static bool underrunIsAnError()
 {
@@ -202,7 +185,9 @@ private slots:
     void start_afterStopAndReset_data() { generate_multiple_sinks_testrows(); }
     void start_afterStopAndReset();
 
+#if QT_CONFIG(process) && QT_CONFIG(pipewire)
     void pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree(); // QTBUG-150678
+#endif
 #ifdef Q_OS_MACOS
     void coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree(); // QTBUG-151333
     void coreaudio_startOnDisconnectedDevice_failsCleanly(); // QTBUG-152461
@@ -1666,11 +1651,9 @@ void tst_QAudioSink::start_afterStopAndReset()
     QTRY_COMPARE_GT(sink->processedUSecs(), 0);
 }
 
+#if QT_CONFIG(process) && QT_CONFIG(pipewire)
 void tst_QAudioSink::pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree()
 {
-#if !QT_CONFIG(process)
-    QSKIP("This test requires QProcess support");
-#else
     // Regression test for QTBUG-150678: deleting the QAudioSink from its IOError notification,
     // after the PipeWire output device was removed, used to leave a dangling pointer that got
     // dereferenced on the next QIODevice activity. Without ASan/valgrind, a UAF may not reliably
@@ -1679,34 +1662,17 @@ void tst_QAudioSink::pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree()
     if (!isPipewireBackend())
         QSKIP("This test is specific to the PipeWire backend (QTBUG-150678)");
 
-    const QString sinkName = u"tst_qaudiosink_%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128));
-
-    std::optional<QByteArray> moduleId =
-            runPactl({ u"load-module"_s, u"module-null-sink"_s, u"sink_name=%1"_s.arg(sinkName) });
-    if (!moduleId || moduleId->isEmpty())
+    const std::unique_ptr<QPipewireNullSink> nullSink = QPipewireNullSink::create();
+    if (!nullSink)
         QSKIP("Could not create a PipeWire null sink via pactl; is a PipeWire session running?");
 
-    auto unloadModule = qScopeGuard([&] {
-        runPactl({ u"unload-module"_s, QString::fromLatin1(*moduleId) });
-    });
+    const std::optional<QAudioDevice> nullSinkDevice = nullSink->waitForQtDevice(5s);
+    QVERIFY(nullSinkDevice);
 
-    QAudioDevice nullSinkDevice;
-    auto findNullSinkDevice = [&] {
-        const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
-        auto it = std::find_if(outputs.begin(), outputs.end(), [&](const QAudioDevice &d) {
-            return QString::fromLatin1(d.id()) == sinkName;
-        });
-        if (it == outputs.end())
-            return false;
-        nullSinkDevice = *it;
-        return true;
-    };
-    QTRY_VERIFY_WITH_TIMEOUT(findNullSinkDevice(), 5s);
-
-    AudioPullSource feeder(/*isContinuous=*/true, nullSinkDevice.preferredFormat());
+    AudioPullSource feeder(/*isContinuous=*/true, nullSinkDevice->preferredFormat());
     feeder.open(QIODeviceBase::ReadOnly);
 
-    auto sink = std::make_unique<QAudioSink>(nullSinkDevice, nullSinkDevice.preferredFormat());
+    auto sink = std::make_unique<QAudioSink>(*nullSinkDevice, nullSinkDevice->preferredFormat());
     bool deletedFromErrorHandler = false;
     connect(sink.get(), &QAudioSink::stateChanged, sink.get(), [&](QAudio::State state) {
         if (state == QAudio::StoppedState && sink->error() == QAudio::IOError) {
@@ -1727,15 +1693,14 @@ void tst_QAudioSink::pipewire_deletedOnDeviceRemoval_doesNotUseAfterFree()
     });
     feedTimer.start();
 
-    QVERIFY(runPactl({ u"unload-module"_s, QString::fromLatin1(*moduleId) }).has_value());
-    unloadModule.dismiss();
+    QVERIFY(nullSink->remove());
 
     QTRY_VERIFY_WITH_TIMEOUT(deletedFromErrorHandler, 5s);
 
     // give a regressed implementation time to use-after-free
     QTest::qWait(2s);
-#endif // QT_CONFIG(process)
 }
+#endif
 
 #ifdef Q_OS_MACOS
 void tst_QAudioSink::coreaudio_resetAfterDeviceDisconnect_doesNotUseAfterFree()
