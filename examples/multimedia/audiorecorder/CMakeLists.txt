@@ -4,9 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(audiorecorder LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -14,6 +11,8 @@ endif()
 set(INSTALL_EXAMPLEDIR "${INSTALL_EXAMPLESDIR}/multimedia/audiorecorder")
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia Widgets)
+
+qt_standard_project_setup()
 
 qt_add_executable(audiorecorder
     audiorecorder.cpp audiorecorder.h audiorecorder.ui
@@ -28,11 +27,11 @@ set_target_properties(audiorecorder PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
 )
 
-target_link_libraries(audiorecorder PUBLIC
-    Qt::Core
-    Qt::Gui
-    Qt::Multimedia
-    Qt::Widgets
+target_link_libraries(audiorecorder PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Widgets
 )
 
 install(TARGETS audiorecorder

@@ -4,8 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(declarative-audioroom LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -55,11 +53,11 @@ set_target_properties(declarative-audioroom PROPERTIES
 )
 
 target_link_libraries(declarative-audioroom PRIVATE
-    Qt::Core
-    Qt::Gui
-    Qt::SpatialAudio
-    Qt::Qml
-    Qt::Quick
+    Qt6::Core
+    Qt6::Gui
+    Qt6::SpatialAudio
+    Qt6::Qml
+    Qt6::Quick
 )
 
 install(TARGETS declarative-audioroom
