@@ -4,8 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(audiooutput LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -13,6 +11,8 @@ endif()
 set(INSTALL_EXAMPLEDIR "${INSTALL_EXAMPLESDIR}/multimedia/audiooutput")
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia Widgets)
+
+qt_standard_project_setup()
 
 qt_add_executable(audiooutput
     audiooutput.cpp audiooutput.h
@@ -26,11 +26,11 @@ set_target_properties(audiooutput PROPERTIES
     MACOSX_BUNDLE TRUE
 )
 
-target_link_libraries(audiooutput PUBLIC
-    Qt::Core
-    Qt::Gui
-    Qt::Multimedia
-    Qt::Widgets
+target_link_libraries(audiooutput PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Widgets
 )
 
 install(TARGETS audiooutput
