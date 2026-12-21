@@ -4,9 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(camera LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -14,6 +11,8 @@ endif()
 set(INSTALL_EXAMPLEDIR "${INSTALL_EXAMPLESDIR}/multimedia/camera")
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia MultimediaWidgets Widgets)
+
+qt_standard_project_setup()
 
 set(camera_form "")
 set(videosettings_form "")
@@ -54,12 +53,12 @@ set_property(TARGET camera APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
 
 qt_add_ios_ffmpeg_libraries(camera)
 
-target_link_libraries(camera PUBLIC
-    Qt::Core
-    Qt::Gui
-    Qt::Multimedia
-    Qt::MultimediaWidgets
-    Qt::Widgets
+target_link_libraries(camera PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::MultimediaWidgets
+    Qt6::Widgets
 )
 
 # Resources:

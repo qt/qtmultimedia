@@ -4,8 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(qmlvideoexample LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -34,11 +32,11 @@ add_subdirectory(qmlvideo)
 add_subdirectory(frequencymonitor)
 
 target_link_libraries(qmlvideoexample PRIVATE
-    Qt::Core
-    Qt::Gui
-    Qt::Multimedia
-    Qt::Qml
-    Qt::Quick
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Qml
+    Qt6::Quick
     qmlvideo
     frequencymonitor
 )

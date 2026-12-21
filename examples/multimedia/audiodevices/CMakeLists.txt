@@ -4,9 +4,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(audiodevices LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-
 if(NOT DEFINED INSTALL_EXAMPLESDIR)
     set(INSTALL_EXAMPLESDIR "examples")
 endif()
@@ -14,6 +11,8 @@ endif()
 set(INSTALL_EXAMPLEDIR "${INSTALL_EXAMPLESDIR}/multimedia/audiodevices")
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia Widgets)
+
+qt_standard_project_setup()
 
 qt_add_executable(audiodevices
     audiodevices.cpp audiodevices.h
@@ -27,11 +26,11 @@ set_target_properties(audiodevices PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
 )
 
-target_link_libraries(audiodevices PUBLIC
-    Qt::Core
-    Qt::Gui
-    Qt::Multimedia
-    Qt::Widgets
+target_link_libraries(audiodevices PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Widgets
 )
 
 qt_add_ios_ffmpeg_libraries(audiodevices)
