@@ -6,8 +6,8 @@
 #include <QtMultimedia/qmediadevices.h>
 #include <QtMultimedia/private/qaudiodevice_p.h>
 #include <QtMultimedia/private/qcoreaudiodevice_p.h>
-#include <QtMultimedia/private/qcoreaaudiosink_p.h>
-#include <QtMultimedia/private/qcoreaaudiosource_p.h>
+#include <QtMultimedia/private/qcoreaudiosink_p.h>
+#include <QtMultimedia/private/qcoreaudiosource_p.h>
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qloggingcategory.h>

@@ -468,8 +468,8 @@ qt_internal_extend_target(Multimedia CONDITION WIN32
 qt_internal_extend_target(Multimedia CONDITION APPLE
     SOURCES
         coreaudio/qcoreaudiodevice.cpp coreaudio/qcoreaudiodevice_p.h
-        coreaudio/qcoreaaudiosource.mm coreaudio/qcoreaaudiosource_p.h
-        coreaudio/qcoreaaudiosink.mm coreaudio/qcoreaaudiosink_p.h
+        coreaudio/qcoreaudiosource.mm coreaudio/qcoreaudiosource_p.h
+        coreaudio/qcoreaudiosink.mm coreaudio/qcoreaudiosink_p.h
         coreaudio/qcoreaudioutils.cpp coreaudio/qcoreaudioutils_p.h
         coreaudio/qcoreaudiodevices.mm coreaudio/qcoreaudiodevices_p.h
         darwin/qapple_utils_p.h

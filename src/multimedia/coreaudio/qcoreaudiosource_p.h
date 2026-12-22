@@ -1,7 +1,7 @@
 // Copyright (C) 2016 The Qt Company Ltd.
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
-#ifndef QCOREAAUDIOSOURCE_P_H
-#define QCOREAAUDIOSOURCE_P_H
+#ifndef QCOREAUDIOSOURCE_P_H
+#define QCOREAUDIOSOURCE_P_H
 
 //
 //  W A R N I N G
@@ -139,4 +139,4 @@ private:
 
 QT_END_NAMESPACE
 
-#endif // QCOREAAUDIOSOURCE_P_H
+#endif // QCOREAUDIOSOURCE_P_H
