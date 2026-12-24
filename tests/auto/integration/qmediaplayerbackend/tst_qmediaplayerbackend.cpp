@@ -2603,6 +2603,8 @@ void tst_QMediaPlayerBackend::initialVolume()
 void tst_QMediaPlayerBackend::seekPauseSeek()
 {
     QSKIP_OHOS("OH_AVPlayer_Seek timing does not produce the expected frame sequence in PausedState");
+    QSKIP_WMF("IMFMediaEngine: no video frame is delivered after pause() "
+              "following a seek from StoppedState");
 #ifdef Q_OS_ANDROID
     QSKIP("frame.toImage will return null image because of QTBUG-108446");
 #endif
@@ -4686,6 +4688,7 @@ void tst_QMediaPlayerBackend::swapAudioDevice_doesNotStopPlayback_data()
 void tst_QMediaPlayerBackend::play_readsSubtitle()
 {
     QSKIP_OHOS("OH_AVPlayer does not expose subtitle tracks");
+    QSKIP_WMF("IMFMediaEngine: play() fails with a fatal error on the subtitle test file");
     using namespace std::chrono_literals;
     CHECK_SELECTED_URL(m_subtitleVideo);
 
